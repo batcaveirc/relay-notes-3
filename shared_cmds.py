@@ -259,6 +259,8 @@ class SharedCommands:
                 f"into its topic). "
                 f"{p}ai on|off|status — per-room AI toggle (on in home rooms, "
                 f"off in rooms I was only invited into). "
+                f"{p}$host on [#room]|off|status — host the room (invites only from the #room you name): greet newcomers, icebreakers in "
+                f"quiet moments, a song from DarkClaw now and then; quiet while chat flows. "
                 f"Rooms: {p}part #room — leave a room now (any but a bridged one). "
                 f"Automatic: {p}mod on|off — I cover what Dracula cannot see: "
                 f"disguised text, mass pings, colour flooding, adverts, walls "

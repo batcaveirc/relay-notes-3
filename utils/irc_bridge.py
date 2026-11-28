@@ -27,6 +27,7 @@ from utils.relay_state import (
     relay_state,
 )
 from utils.staralign_relay import relay_to_staralign
+from utils.host import Host
 
 _RECONNECT_DELAY_MIN = 15    # initial reconnect delay (seconds)
 _RECONNECT_DELAY_MAX = 120   # cap for exponential backoff
@@ -333,6 +334,21 @@ class IRCBridge:
         # summary of the 1872 novella Carmilla. In memory only, tiny, and it
         # is the live tail; the durable record still lives in Discord.
         self._recent: Dict[str, deque] = {}
+        # $$host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
+        self._host = Host(
+            say=lambda ch, text: self._queue(ch, text),
+            is_ours=lambda n: str(n).lower() == (self._nick or "").lower() or self.is_one_of_ours(n),
+            me=lambda: self._nick or config.IRC_NICK,
+            dj_in=lambda ch: self._dj_in(ch),
+            ai=lambda prompt, done: self._host_ai(prompt, done),
+            log=lambda text: print(text, flush=True),
+            members=lambda ch: [n.lstrip("~&@%+") for n in self.get_channel_nicks(ch)],
+            prefixed=lambda ch, n: bool(re.search(
+                r"[~&@%+]", self._prefixes.get(f"{ch.lower()}|{n.lower()}", "") or "")),
+            invite=lambda n, ch: self._raw(f"INVITE {n} {ch}"),
+        )
+        for _r in [x.strip() for x in os.getenv("LUNA_HOST_ROOMS", "").split(",") if x.strip()]:
+            self._host.on(_r)
         # ── Phase 2+3: per-user memory + inter-bot teamwork ────────────────
         # Each bot keeps its own view (both see every #batcave line anyway).
         # Memory of #batcave only; TTL and caps keep RAM bounded.
@@ -1256,6 +1272,81 @@ class IRCBridge:
 
     _AI_TOGGLE_ARGS = {"on", "off", "status"}
 
+    def try_host_command(self, irc_ch: str, nick: str, text: str) -> bool:
+        """`$$host on | off | status` — host this room (operators only).
+
+        Accepted as `host` or `$host` after the prefix, so `$$host` works
+        whether the prefix is `$` or `$$`.
+        """
+        from shared_cmds import is_irc_owner
+        body = text[len(config.PREFIX):].strip() if text.startswith(config.PREFIX) else ""
+        parts = body.split()
+        if not parts or parts[0].lower().lstrip("$") != "host" or not irc_ch.startswith("#"):
+            return False
+        if not is_irc_owner(nick, self, irc_ch):
+            self._notice(nick, "Only operators can switch host mode.")
+            return True
+        if not self._is_home_room(irc_ch):
+            self._notice(nick, "Host mode runs in my home rooms only.")
+            return True
+        sub = parts[1].lower() if len(parts) > 1 else "status"
+        if sub == "on":
+            # Invitations come ONLY from a room named here — never from the
+            # rooms she already sits in, which inviting out of could get her
+            # banned from (owner, 2026-11-28).
+            source = parts[2] if len(parts) > 2 else ""
+            if source:
+                low = source.lower()
+                bad = (not source.startswith("#") or low == irc_ch.lower() or self._is_home_room(source)
+                       or low in {r.lower() for r in self._shadow}
+                       or low == (TRUST_CHANNEL or "").lower())
+                if bad:
+                    self._notice(nick, f"{source} can't be the invite room — it must be another room, "
+                                       "not one of my home, shadow or trust rooms.")
+                    return True
+                if not self.is_nick_in_channel(self._nick, source):
+                    self._raw(f"JOIN {source}")
+            self._host.on(irc_ch, source)
+            self._notice(nick, f"Host mode ON in {irc_ch}: I greet newcomers, break quiet moments with an "
+                               "icebreaker, ask DarkClaw for a song every half hour or so while people talk, "
+                               "and stay quiet while the chat flows. "
+                               + (f"Inviting 1-2 people from {source} every 6-12 min while the room talks. "
+                                  if source else "Not inviting — add a room: $$host on #room. ")
+                               + "$$host off to stop.")
+            print(f"[host] {nick} turned host mode on in {irc_ch}", flush=True)
+        elif sub == "off":
+            self._host.off(irc_ch)
+            self._notice(nick, f"Host mode OFF in {irc_ch}.")
+            print(f"[host] {nick} turned host mode off in {irc_ch}", flush=True)
+        else:
+            self._notice(nick, self._host.status(irc_ch))
+        return True
+
+    def _dj_in(self, irc_ch: str) -> str:
+        """DarkClaw's current nick in this room (any of our bots that is not us)."""
+        me = (self._nick or "").lower()
+        with self._nicks_lock:
+            here = list(self._nicks.get(irc_ch.lower(), set()))
+        for n in here:
+            bare = n.lstrip("~&@%+")
+            if bare.lower() != me and self.is_one_of_ours(bare):
+                return bare
+        return ""
+
+    def _host_ai(self, prompt: str, done) -> None:
+        """One short icebreaker line from the model, delivered to done()."""
+        if self.loop is None:
+            raise RuntimeError("no event loop")
+        from cogs.ai_cog import ask
+        fut = asyncio.run_coroutine_threadsafe(ask(prompt, max_tokens=80, me=self._nick), self.loop)
+
+        def _cb(f):
+            try:
+                done(f.result())
+            except Exception:  # noqa: BLE001
+                done(None)
+        fut.add_done_callback(_cb)
+
     def try_ai_toggle_command(self, irc_ch: str, nick: str, text: str) -> bool:
         """`$AI on | off | status` — per-room AI toggle (feature #25).
 
@@ -1807,6 +1898,11 @@ class IRCBridge:
             # runs only while the link is alive, so a dead connection cannot
             # keep renaming into the void.
             self._rotation_tick()
+            # $$host decides at most once a minute (gated inside Host.tick).
+            try:
+                self._host.tick()
+            except Exception as e:  # noqa: BLE001
+                print(f"[host] tick: {e}", flush=True)
             # Keep the trust list current. Asked more often until it has ever
             # arrived, because an empty list means nobody is exempt — and being
             # wrong in that direction is what removed a trusted user.
@@ -2223,6 +2319,10 @@ class IRCBridge:
             # question about everyone else.
             buf = self._recent.setdefault(target.lower(), deque(maxlen=_RECENT_LINES))
             buf.append((nick, message[:300]))
+            try:
+                self._host.on_line(target, nick, message[:300])
+            except Exception as e:  # noqa: BLE001 — never kill the reader
+                print(f"[host] on_line: {e}", flush=True)
             self._last_activity[target.lower()] = time.time()
             # Phase 3: per-user memory. Capture from any room this bot is in
             # (the operator is their delegate there, so lines are already in
@@ -2347,6 +2447,8 @@ class IRCBridge:
                     if self.try_follow_command(target, nick, message):
                         return
                     if self.try_memory_command(target, nick, message):
+                        return
+                    if self.try_host_command(target, nick, message):
                         return
                     try:
                         from shared_cmds import SharedCommands

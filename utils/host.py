@@ -1,0 +1,362 @@
+"""$$host — Andromeda hosts a room (owner request 2026-11-28).
+
+Same behaviour as DarkClaw's !!host (batcave-vampire host.js), with one
+addition and one omission:
+
+  + every 20-35 minutes, while people are actually talking, she asks DarkClaw
+    to put a song on: she says "!!yt <song>" in the room and DarkClaw answers
+    with the YouTube link, so the room hears it from both of them.
+  + she invites ONLY from a room named in the command ("$$host on #room"),
+    never from the rooms she already sits in — inviting out of a room is what
+    gets a bot banned there, and her home/shadow rooms are too valuable to risk.
+    1-2 people every 6-12 minutes, only while the hosted room is talking.
+
+Load: one decision per room per minute, from lines already in memory. The AI is
+asked at most AI_PER_HOUR times an hour across all rooms, and a canned line is
+used whenever it is not. Everything she says goes through the bridge's paced
+send queue.
+"""
+from __future__ import annotations
+
+import random
+import re
+import time
+from collections import deque
+from datetime import datetime, timedelta, timezone
+
+MIN = 60.0
+FLOW_WINDOW = 4 * MIN
+FLOW_LINES = 4
+BOT_QUIET = 5 * MIN
+LULL_AFTER = 3 * MIN
+LULL_WINDOW = 20 * MIN
+ICE_GAP = 10 * MIN
+ICE_PER_HOUR = 4
+GREET_WITHIN = 90.0
+GREET_GAP = 3 * MIN
+ACTIVE_WINDOW = 15 * MIN
+SONG_GAP_MIN = 20 * MIN
+SONG_GAP_MAX = 35 * MIN
+SONG_BOT_QUIET = 2 * MIN
+AI_PER_HOUR = 6
+TICK_EVERY = 60.0
+# Back seat: this many people with this many lines in the window means the room
+# is carrying itself — no greetings, icebreakers, invites or songs.
+SEAT_WINDOW = 10 * MIN
+SEAT_PEOPLE = 3
+SEAT_LINES = 10
+INVITE_GAP_MIN = 6 * MIN
+INVITE_GAP_MAX = 12 * MIN
+INVITE_MAX = 2
+INVITE_AGAIN_AFTER = 24 * 60 * MIN
+ROOM_TARGET = 25
+# Never invite these: services/bots, and nicks that advertise an age under 18
+# or a minor ("16f", "teen", "school girl").
+_NO_INVITE = re.compile(
+    r"(serv|bot)$|^(chanbot|cloudbot|global)|teen|minor|\bkid|school|(^|[^0-9])1[0-7]([^0-9]|$)", re.I)
+
+GREETING = re.compile(
+    r"^(hi+|hey+|hello+|helo|hlo|hii+|yo+|sup|namaste|salam|good (morning|evening|night|afternoon)"
+    r"|anyone( here| there| alive)?|koi (hai|h)|kya haal)\b[\s\S]{0,30}$", re.I)
+
+ICEBREAKERS = (
+    "{a}, {b} — which song would you play for this room right now?",
+    "ok {a} and {b}: best street food you've ever had, go",
+    "{a}, {b} — books or movies, and why are you wrong 😄",
+    "question for {a} and {b}: what's something you got way too into this year?",
+    "{a} {b} — rain or winter? defend your answer",
+    "so {a}, {b}: dream holiday, no budget?",
+    "{a}, {b} — weirdest thing you believed as a kid?",
+)
+GREETINGS = (
+    "hiii {n} ✨",
+    "hey {n}, come sit, we don't bite (mostly)",
+    "{n}! hi hi, how's your day been?",
+    "welcome {n} 🌙 grab a seat",
+    "heyy {n}, nice to see a new face",
+)
+
+# Time-of-day playlists (IST). Well-known tracks so the YouTube search lands on
+# the real song. Repeats are avoided within the last ten picks.
+SONGS = {
+    "morning": ["Ilahi Yeh Jawaani Hai Deewani", "Here Comes The Sun Beatles", "Kun Faya Kun",
+                "Phir Se Ud Chala", "Good Life OneRepublic", "Ik Vaari Aa"],
+    "day": ["Kesariya Brahmastra", "Shape of You Ed Sheeran", "Gallan Goodiyaan", "Levitating Dua Lipa",
+            "Badtameez Dil", "Blinding Lights The Weeknd", "Kar Gayi Chull"],
+    "evening": ["Tum Hi Ho Aashiqui 2", "Perfect Ed Sheeran", "Raabta", "Channa Mereya",
+                "Photograph Ed Sheeran", "Agar Tum Saath Ho", "Kabira Yeh Jawaani"],
+    "night": ["Tujhe Kitna Chahne Lage", "Night Changes One Direction", "Khairiyat", "Let Her Go Passenger",
+              "Kaun Tujhe", "Pal Pal Dil Ke Paas", "Shayad Love Aaj Kal", "Hold On Chord Overstreet"],
+}
+
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _part_of_day(ts: float) -> str:
+    h = datetime.fromtimestamp(ts, _IST).hour
+    if 5 <= h < 11:
+        return "morning"
+    if 11 <= h < 17:
+        return "day"
+    if 17 <= h < 22:
+        return "evening"
+    return "night"
+
+
+class Host:
+    """Pure decision logic. The bridge supplies the side effects:
+
+    say(chan, text)          queue a line
+    is_ours(nick)            any of our bots, including herself
+    me()                     her current nick
+    dj_in(chan)              DarkClaw's current nick in that room, or ""
+    ai(prompt, done)         ask the model; call done(text_or_None) later
+    log(text)
+    """
+
+    def __init__(self, say, is_ours, me, dj_in, ai=None, log=print,
+                 now=time.time, rnd=random.random, ai_per_hour=AI_PER_HOUR,
+                 members=None, prefixed=None, invite=None):
+        self.say, self.is_ours, self.me, self.dj_in = say, is_ours, me, dj_in
+        # members(chan) -> nicks present; prefixed(chan, nick) -> holds any
+        # status there; invite(nick, chan) sends the INVITE.
+        self.members = members or (lambda ch: [])
+        self.prefixed = prefixed or (lambda ch, n: True)
+        self.invite = invite
+        self.invited: dict[str, float] = {}
+        self.ai, self.log, self.now, self.rnd = ai, log, now, rnd
+        self.ai_per_hour = ai_per_hour
+        self.rooms: dict[str, dict] = {}
+        self.lines: dict[str, deque] = {}
+        self.ai_calls: list[float] = []
+        self._last_tick = 0.0
+
+    # ── switch ──────────────────────────────────────────────────────────
+    def on(self, chan: str, source: str = "") -> dict:
+        k = chan.lower()
+        if k in self.rooms:
+            self.rooms[k]["source"] = source or self.rooms[k]["source"]
+        if k not in self.rooms:
+            t = self.now()
+            self.rooms[k] = dict(chan=chan, since=t, last_ice=0.0, ice=[], last_greet=0.0,
+                                 greet_for=None, last_song=t, song_gap=self._song_gap(),
+                                 songs=deque(maxlen=10), greeted=0, icebreakers=0,
+                                 played=0, busy=False, dj_missing_logged=False,
+                                 source=source, last_invite=t, invite_gap=self._invite_gap(),
+                                 invited_n=0)
+        return self.rooms[k]
+
+    def off(self, chan: str) -> bool:
+        return self.rooms.pop(chan.lower(), None) is not None
+
+    def is_on(self, chan: str) -> bool:
+        return chan.lower() in self.rooms
+
+    def status(self, chan: str) -> str:
+        s = self.rooms.get(chan.lower())
+        if not s:
+            return "Host mode is OFF here."
+        mins = round((self.now() - s["since"]) / MIN)
+        dj = self.dj_in(s["chan"]) or "not in this room"
+        src = (f"inviting from {s['source']} ({s['invited_n']} so far)" if s["source"]
+               else "not inviting (name a room: $$host on #room)")
+        return (f"Host mode ON for {mins}m — {s['icebreakers']} icebreakers, {s['greeted']} greetings, "
+                f"{s['played']} songs (DJ: {dj}), {src}. Right now: {self._mood(s['chan'])}.")
+
+    # ── input ───────────────────────────────────────────────────────────
+    def on_line(self, chan: str, nick: str, msg: str) -> None:
+        """Every line in a room she is in, hers included (so she knows she spoke)."""
+        k = chan.lower()
+        if k not in self.rooms:
+            return
+        self.lines.setdefault(k, deque(maxlen=60)).append((self.now(), nick, msg))
+        s = self.rooms[k]
+        if self.is_ours(nick) or not GREETING.match((msg or "").strip()):
+            return
+        g = s["greet_for"]
+        if g and g[0].lower() != nick.lower() and self.now() - g[1] <= GREET_WITHIN:
+            s["greet_for"] = None          # somebody answered the earlier hello
+            return
+        s["greet_for"] = (nick, self.now())
+
+    # ── helpers ─────────────────────────────────────────────────────────
+    def _invite_gap(self) -> float:
+        return INVITE_GAP_MIN + self.rnd() * (INVITE_GAP_MAX - INVITE_GAP_MIN)
+
+    def _eligible(self, s: dict) -> list:
+        t = self.now()
+        src, home = s["source"], s["chan"]
+        present = {n.lower() for n in self.members(home)}
+        out = []
+        for n in self.members(src):
+            k = n.lower()
+            if (k in present or self.is_ours(n) or self.prefixed(src, n) or _NO_INVITE.search(n)
+                    or t - self.invited.get(k, 0.0) < INVITE_AGAIN_AFTER):
+                continue
+            out.append(n)
+        return out
+
+    def _maybe_invite(self, s: dict) -> None:
+        t = self.now()
+        if not s["source"] or self.invite is None or t - s["last_invite"] < s["invite_gap"]:
+            return
+        active = {e[1].lower() for e in self._human(s["chan"], ACTIVE_WINDOW)}
+        if len(active) < 2:
+            return
+        humans = [n for n in self.members(s["chan"]) if not self.is_ours(n)]
+        if len(humans) >= ROOM_TARGET:
+            return
+        s["last_invite"], s["invite_gap"] = t, self._invite_gap()
+        pool = self._eligible(s)
+        n = min(len(pool), 1 + int(self.rnd() * INVITE_MAX))
+        picked = []
+        for _ in range(n):
+            who = pool.pop(int(self.rnd() * len(pool)) % len(pool))
+            self.invited[who.lower()] = t
+            self.invite(who, s["chan"])
+            picked.append(who)
+        s["invited_n"] += len(picked)
+        if picked:
+            self.log(f"[host] {s['chan']}: invited {', '.join(picked)} from {s['source']}")
+
+    def _song_gap(self) -> float:
+        return SONG_GAP_MIN + self.rnd() * (SONG_GAP_MAX - SONG_GAP_MIN)
+
+    def _human(self, chan: str, within: float) -> list:
+        t = self.now()
+        return [e for e in self.lines.get(chan.lower(), ()) if t - e[0] <= within and not self.is_ours(e[1])]
+
+    def _ours_within(self, chan: str, within: float) -> bool:
+        t = self.now()
+        return any(t - e[0] <= within and self.is_ours(e[1]) for e in self.lines.get(chan.lower(), ()))
+
+    def _flowing(self, chan: str) -> bool:
+        lines = self._human(chan, FLOW_WINDOW)
+        return len(lines) >= FLOW_LINES and len({e[1].lower() for e in lines}) >= 2
+
+    def _back_seat(self, chan: str) -> bool:
+        lines = self._human(chan, SEAT_WINDOW)
+        return len(lines) >= SEAT_LINES and len({e[1].lower() for e in lines}) >= SEAT_PEOPLE
+
+    def _mood(self, chan: str) -> str:
+        if self._back_seat(chan):
+            return "the room is busy — taking a back seat, not inviting either"
+        if self._flowing(chan):
+            return "chat is flowing, staying quiet"
+        if self._ours_within(chan, BOT_QUIET):
+            return "one of us spoke recently, waiting"
+        return "watching for a lull" if self._human(chan, LULL_WINDOW) else "room is silent"
+
+    def _ai_allowed(self) -> bool:
+        t = self.now()
+        self.ai_calls = [x for x in self.ai_calls if t - x < 60 * MIN]
+        if self.ai is None or len(self.ai_calls) >= self.ai_per_hour:
+            return False
+        self.ai_calls.append(t)
+        return True
+
+    def _emit(self, s: dict, text: str) -> None:
+        self.say(s["chan"], text)
+        self.lines.setdefault(s["chan"].lower(), deque(maxlen=60)).append((self.now(), self.me(), text))
+
+    # ── the minute ──────────────────────────────────────────────────────
+    def tick(self, force: bool = False) -> None:
+        t = self.now()
+        if not force and t - self._last_tick < TICK_EVERY:
+            return
+        self._last_tick = t
+        for s in list(self.rooms.values()):
+            if s["busy"]:
+                continue
+            try:
+                self._tick_room(s)
+            except Exception as e:        # noqa: BLE001 — never kill the reader
+                self.log(f"[host] tick {s['chan']}: {e}")
+
+    def _tick_room(self, s: dict) -> None:
+        t, chan = self.now(), s["chan"]
+        # Owner, 2026-11-28: once enough people are in the conversation the host
+        # "can take back seat and let others talk". Resumes when it slows.
+        if self._back_seat(chan):
+            if not s.get("seated"):
+                s["seated"] = True
+                self.log(f"[host] {chan}: room is busy, taking a back seat")
+            return
+        if s.get("seated"):
+            s["seated"] = False
+            self.log(f"[host] {chan}: room slowed down, hosting again")
+        quiet = self._flowing(chan) or self._ours_within(chan, BOT_QUIET)
+
+        g = s["greet_for"]
+        if g and t - g[1] > GREET_WITHIN:
+            s["greet_for"] = g = None
+        if g and not quiet and t - s["last_greet"] >= GREET_GAP:
+            s["greet_for"] = None
+            answered = any(e[0] > g[1] and e[1].lower() != g[0].lower() for e in self._human(chan, t - g[1]))
+            if not answered:
+                s["last_greet"] = t
+                s["greeted"] += 1
+                self._emit(s, random.choice(GREETINGS).replace("{n}", g[0]))
+                return
+
+        if not quiet:
+            recent = self._human(chan, LULL_WINDOW)
+            people = list(dict.fromkeys(e[1] for e in recent))
+            s["ice"] = [x for x in s["ice"] if t - x < 60 * MIN]
+            if (len(people) >= 2 and recent and t - recent[-1][0] >= LULL_AFTER
+                    and t - s["last_ice"] >= ICE_GAP and len(s["ice"]) < ICE_PER_HOUR):
+                self._icebreak(s, people[-2:], recent)
+                return
+
+        # Invitations are silent (an INVITE goes to the person, not the room),
+        # so they ride alongside whatever else this tick does.
+        self._maybe_invite(s)
+
+        # A song while people are talking. Not on top of one of our own lines.
+        active = {e[1].lower() for e in self._human(chan, ACTIVE_WINDOW)}
+        if len(active) >= 2 and t - s["last_song"] >= s["song_gap"] \
+                and not self._ours_within(chan, SONG_BOT_QUIET):
+            dj = self.dj_in(chan)
+            if not dj:
+                if not s["dj_missing_logged"]:
+                    self.log(f"[host] {chan}: DarkClaw is not in the room — no song this time")
+                    s["dj_missing_logged"] = True
+                s["last_song"], s["song_gap"] = t, self._song_gap()
+                return
+            s["dj_missing_logged"] = False
+            pool = [x for x in SONGS[_part_of_day(t)] if x not in s["songs"]] or SONGS[_part_of_day(t)]
+            song = pool[int(self.rnd() * len(pool)) % len(pool)]
+            s["songs"].append(song)
+            s["last_song"], s["song_gap"] = t, self._song_gap()
+            s["played"] += 1
+            self._emit(s, f"!!yt {song}")
+            self.log(f"[host] {chan}: asked {dj} for '{song}'")
+
+    def _icebreak(self, s: dict, pair: list, recent: list) -> None:
+        t = self.now()
+        s["last_ice"] = t
+        s["ice"].append(t)
+        s["icebreakers"] += 1
+        a, b = pair
+        canned = random.choice(ICEBREAKERS).format(a=a, b=b)
+        if not self._ai_allowed():
+            self._emit(s, canned)
+            return
+        talk = "\n".join(f"{n}: {m[:140]}" for _, n, m in recent[-8:])
+        prompt = (f"The room went quiet. {a} and {b} were both here just now. Recent lines:\n{talk}\n\n"
+                  f"Say ONE short, casual line that gets {a} and {b} talking to EACH OTHER — a light "
+                  f"question or playful observation connecting something either said. Name both. "
+                  f"Under 20 words. No greeting, no explanation.")
+        s["busy"] = True
+
+        def done(text):
+            s["busy"] = False
+            line = " ".join(str(text or "").split())
+            ok = line and a in line and b in line and len(line) <= 220
+            self._emit(s, line if ok else canned)
+
+        try:
+            self.ai(prompt, done)
+        except Exception:                 # noqa: BLE001
+            s["busy"] = False
+            self._emit(s, canned)
