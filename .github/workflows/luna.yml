@@ -213,6 +213,11 @@ jobs:
           ALERT_CHANNEL: ${{ secrets.ALERT_CHANNEL || 'bot-logs' }}
           MOD_ROLE: ${{ secrets.MOD_ROLE }}
           LUNA_PREFIX: ${{ secrets.LUNA_PREFIX || '$' }}
+          # $$host — rooms to host from startup, and where she invites FROM when
+          # no room is named ("$$host on #room" overrides it).
+          LUNA_HOST_ROOMS: ${{ secrets.LUNA_HOST_ROOMS || '' }}
+          LUNA_HOST_SOURCE: ${{ secrets.LUNA_HOST_SOURCE || '#allindiachat.com' }}
+          HOST_INVITE_BATCH: ${{ secrets.HOST_INVITE_BATCH || '15' }}
 
           # ── Identity kept out of a public repo ───────────────────────────
           LUNA_CREDIT: ${{ secrets.LUNA_CREDIT }}

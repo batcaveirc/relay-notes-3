@@ -146,5 +146,18 @@ w.h.lines.clear(); w.talk("megha", "x", ago=8 * 60); w.talk("pinto", "y", ago=7 
 c("and resumes once it slows", len(w.said) == 1, str(w.said))
 print("\n— command spelling —")
 
+
+print("\n— the feminine target, in batches of 15 —")
+w = W(); w.invites = []
+pool = [f"priya{i}" for i in range(20)] + ["arjun", "rahul_22", "f16", "ChanServ"]
+w.h.members = lambda ch: pool if ch == "#src" else ["megha", "pinto"]
+w.h.prefixed = lambda ch, n: False
+w.h.invite = lambda n, ch: w.invites.append(n)
+w.h.on("#room", "#src"); w.t += 13 * 60
+w.talk("megha", "x", ago=60); w.talk("pinto", "y", ago=30); w.tick()
+c("a batch is 15 people", len(w.invites) == 15, f"{len(w.invites)}: {w.invites}")
+c("all from the feminine half — never arjun, rahul_22, a minor or a service",
+  all(n.startswith("priya") for n in w.invites), str(w.invites))
+
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

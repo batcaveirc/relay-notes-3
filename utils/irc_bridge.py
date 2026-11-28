@@ -345,7 +345,7 @@ class IRCBridge:
             members=lambda ch: [n.lstrip("~&@%+") for n in self.get_channel_nicks(ch)],
             prefixed=lambda ch, n: bool(re.search(
                 r"[~&@%+]", self._prefixes.get(f"{ch.lower()}|{n.lower()}", "") or "")),
-            invite=lambda n, ch: self._raw(f"INVITE {n} {ch}"),
+            invite=lambda n, ch: self._paced_invite(n, ch),
         )
         for _r in [x.strip() for x in os.getenv("LUNA_HOST_ROOMS", "").split(",") if x.strip()]:
             self._host.on(_r)
@@ -1294,24 +1294,35 @@ class IRCBridge:
             # Invitations come ONLY from a room named here — never from the
             # rooms she already sits in, which inviting out of could get her
             # banned from (owner, 2026-11-28).
-            source = parts[2] if len(parts) > 2 else ""
-            if source:
-                low = source.lower()
-                bad = (not source.startswith("#") or low == irc_ch.lower() or self._is_home_room(source)
-                       or low in {r.lower() for r in self._shadow}
-                       or low == (TRUST_CHANNEL or "").lower())
-                if bad:
-                    self._notice(nick, f"{source} can't be the invite room — it must be another room, "
-                                       "not one of my home, shadow or trust rooms.")
-                    return True
-                if not self.is_nick_in_channel(self._nick, source):
-                    self._raw(f"JOIN {source}")
+            named = parts[2] if len(parts) > 2 else ""
+
+            def _usable(room: str) -> bool:
+                low = room.lower()
+                return (room.startswith("#") and low != irc_ch.lower() and not self._is_home_room(room)
+                        and low not in {r.lower() for r in self._shadow}
+                        and low != (TRUST_CHANNEL or "").lower())
+            if named and not _usable(named):
+                self._notice(nick, f"{named} can't be the invite room — it must be another room, "
+                                   "not one of my home, shadow or trust rooms.")
+                return True
+            # Default (owner, 2026-11-28): #allindiachat.com only, unless a room
+            # is named. LUNA_HOST_SOURCE changes the default.
+            default = os.getenv("LUNA_HOST_SOURCE", "#allindiachat.com")
+            rooms = [named] if named else [r.strip() for r in default.split(",")
+                                           if r.strip() and _usable(r.strip())]
+            source = ",".join(rooms)
+            # Join the ones she is not in, two seconds apart — ten JOINs at once
+            # would trip her own flood shield and be dropped.
+            missing = [r for r in rooms if not self.is_nick_in_channel(self._nick, r)]
+            for i, r in enumerate(missing):
+                threading.Timer(2.0 * i, lambda r=r: self._raw(f"JOIN {r}")).start()
             self._host.on(irc_ch, source)
             self._notice(nick, f"Host mode ON in {irc_ch}: I greet newcomers, break quiet moments with an "
                                "icebreaker, ask DarkClaw for a song every half hour or so while people talk, "
                                "and stay quiet while the chat flows. "
-                               + (f"Inviting 1-2 people from {source} every 6-12 min while the room talks. "
-                                  if source else "Not inviting — add a room: $$host on #room. ")
+                               + (f"Inviting 1-2 people every 6-12 min while the room talks, from "
+                                  f"{len(rooms)} room(s): {', '.join(rooms)}. "
+                                  if source else "Not inviting — no recruit rooms set; name one: $$host on #room. ")
                                + "$$host off to stop.")
             print(f"[host] {nick} turned host mode on in {irc_ch}", flush=True)
         elif sub == "off":
@@ -1321,6 +1332,14 @@ class IRCBridge:
         else:
             self._notice(nick, self._host.status(irc_ch))
         return True
+
+    def _paced_invite(self, nick: str, chan: str) -> None:
+        """INVITE, 1.5s apart. A batch of 15 sent at once would trip the
+        10-lines/sec flood shield in _raw and most of it would be dropped."""
+        now = time.time()
+        at = max(now, getattr(self, "_invite_next_at", 0.0))
+        self._invite_next_at = at + 1.5
+        threading.Timer(at - now, lambda: self._raw(f"INVITE {nick} {chan}")).start()
 
     def _dj_in(self, irc_ch: str) -> str:
         """DarkClaw's current nick in this room (any of our bots that is not us)."""

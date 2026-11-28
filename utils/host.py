@@ -6,10 +6,11 @@ addition and one omission:
   + every 20-35 minutes, while people are actually talking, she asks DarkClaw
     to put a song on: she says "!!yt <song>" in the room and DarkClaw answers
     with the YouTube link, so the room hears it from both of them.
-  + she invites ONLY from a room named in the command ("$$host on #room"),
-    never from the rooms she already sits in — inviting out of a room is what
-    gets a bot banned there, and her home/shadow rooms are too valuable to risk.
-    1-2 people every 6-12 minutes, only while the hosted room is talking.
+  + she invites from #allindiachat.com (LUNA_HOST_SOURCE), or from the room
+    named in "$$host on #room", into the room
+    she is hosting. Never from her home, shadow or trust rooms — inviting out of
+    a room is what gets a bot banned there. 1-2 people every 6-12 minutes, only
+    while the hosted room is talking.
 
 Load: one decision per room per minute, from lines already in memory. The AI is
 asked at most AI_PER_HOUR times an hour across all rooms, and a canned line is
@@ -23,6 +24,8 @@ import re
 import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
+
+from utils.nickrules import invitable
 
 MIN = 60.0
 FLOW_WINDOW = 4 * MIN
@@ -47,13 +50,10 @@ SEAT_PEOPLE = 3
 SEAT_LINES = 10
 INVITE_GAP_MIN = 6 * MIN
 INVITE_GAP_MAX = 12 * MIN
-INVITE_MAX = 2
+# Owner, 2026-11-28: "at least 15 ppl" per batch. The bridge spaces them out.
+INVITE_BATCH = int(__import__('os').getenv('HOST_INVITE_BATCH', '15'))
 INVITE_AGAIN_AFTER = 24 * 60 * MIN
 ROOM_TARGET = 25
-# Never invite these: services/bots, and nicks that advertise an age under 18
-# or a minor ("16f", "teen", "school girl").
-_NO_INVITE = re.compile(
-    r"(serv|bot)$|^(chanbot|cloudbot|global)|teen|minor|\bkid|school|(^|[^0-9])1[0-7]([^0-9]|$)", re.I)
 
 GREETING = re.compile(
     r"^(hi+|hey+|hello+|helo|hlo|hii+|yo+|sup|namaste|salam|good (morning|evening|night|afternoon)"
@@ -185,12 +185,14 @@ class Host:
 
     def _eligible(self, s: dict) -> list:
         t = self.now()
-        src, home = s["source"], s["chan"]
+        home = s["chan"]
         present = {n.lower() for n in self.members(home)}
         out = []
-        for n in self.members(src):
+        for src, n in ((r, n) for r in s["source"].split(",") if r for n in self.members(r)):
             k = n.lower()
-            if (k in present or self.is_ours(n) or self.prefixed(src, n) or _NO_INVITE.search(n)
+            # Same judgement as DarkClaw's recruiter: feminine target, never a
+            # minor, solicitation, service or bot (utils/nickrules.py).
+            if (k in present or self.is_ours(n) or self.prefixed(src, n) or not invitable(n)
                     or t - self.invited.get(k, 0.0) < INVITE_AGAIN_AFTER):
                 continue
             out.append(n)
@@ -208,7 +210,7 @@ class Host:
             return
         s["last_invite"], s["invite_gap"] = t, self._invite_gap()
         pool = self._eligible(s)
-        n = min(len(pool), 1 + int(self.rnd() * INVITE_MAX))
+        n = min(len(pool), INVITE_BATCH)
         picked = []
         for _ in range(n):
             who = pool.pop(int(self.rnd() * len(pool)) % len(pool))
