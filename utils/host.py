@@ -142,7 +142,7 @@ class Host:
                                  greet_for=None, last_song=t, song_gap=self._song_gap(),
                                  songs=deque(maxlen=10), greeted=0, icebreakers=0,
                                  played=0, busy=False, dj_missing_logged=False,
-                                 source=source, last_invite=t, invite_gap=self._invite_gap(),
+                                 source=source, last_invite=0.0, invite_gap=self._invite_gap(),  # first batch at once
                                  invited_n=0)
         return self.rooms[k]
 
