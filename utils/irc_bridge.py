@@ -29,6 +29,7 @@ from utils.relay_state import (
 from utils.staralign_relay import relay_to_staralign
 from utils.host import Host
 from utils.disrupters import DisrupterWatch
+from utils.identity import IdentityIndex
 from utils.style import style as style_line, plain as plain_text
 
 _RECONNECT_DELAY_MIN = 15    # initial reconnect delay (seconds)
@@ -337,6 +338,7 @@ class IRCBridge:
         # is the live tail; the durable record still lives in Discord.
         self._recent: Dict[str, deque] = {}
         self._disrupters = DisrupterWatch()   # shadow-room abusers → ::flag to DarkClaw
+        self._identity = IdentityIndex()      # $find <nick|host>: every nick!user@host seen
         # $$host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
         self._host = Host(
             say=lambda ch, text: self._say_mirrored(ch, text),
@@ -1609,7 +1611,18 @@ class IRCBridge:
             return True
         self._memory_cooldown[nick.lower()] = now
 
-        if cmd in ("find", "search"):
+        if cmd in ("find", "search") and len(args.split()) == 1:
+            from shared_cmds import is_irc_owner
+            if is_irc_owner(nick, self, irc_ch):
+                # Owner, 2026-11-29: "$find username/ip". Operators get who it is —
+                # hosts, other nicks, renames — from her own index across every room
+                # and from the Discord join/leave log; if that knows nothing, the
+                # ordinary text search runs as before.
+                local = self._identity.lookup(args)
+                coro = cog.irc_identity(args, local, self._joinlog_channel())
+            else:
+                coro = cog.irc_find(args)
+        elif cmd in ("find", "search"):
             coro = cog.irc_find(args)
         elif cmd in ("tell", "memo"):
             bits = args.split(None, 1)
@@ -2070,6 +2083,16 @@ class IRCBridge:
                 if k:
                     tags[k] = v
         self._last_tags = tags
+        # Every nick!user@host, in every room she is in (utils/identity.py).
+        try:
+            idm = re.match(r"^:([^!\s]+)!(\S+)\s+(JOIN|PART|QUIT|PRIVMSG|NOTICE|NICK|KICK)\s*:?(\S*)", line)
+            if idm:
+                if idm.group(3) == "NICK":
+                    self._identity.rename(idm.group(1), idm.group(4).lstrip(":"), idm.group(2))
+                else:
+                    self._identity.record(idm.group(1), idm.group(2), idm.group(4))
+        except Exception as e:  # noqa: BLE001 — never kill the reader
+            print(f"[identity] {e}", flush=True)
 
         # PING keepalive
         if line.startswith("PING"):
@@ -2819,7 +2842,8 @@ class IRCBridge:
             chunks.append(cur)
         asyncio.run_coroutine_threadsafe(self._joinlog_post(chunks), self.loop)
 
-    async def _joinlog_post(self, chunks: List[str]) -> None:
+    def _joinlog_channel(self):
+        """The Discord channel the join/leave log goes to (and $find reads)."""
         want = (os.getenv("LUNA_JOINLOG_CHANNEL", "") or "").strip()
         ch = self._get_bridge_channel(want) if want else None
         if ch is None and not want and self.bot:
@@ -2829,6 +2853,10 @@ class IRCBridge:
                     break
         if ch is None:
             ch = self._get_bridge_channel("bot-logs")
+        return ch
+
+    async def _joinlog_post(self, chunks: List[str]) -> None:
+        ch = self._joinlog_channel()
         if ch is None:
             if not getattr(self, "_joinlog_warned", False):
                 self._joinlog_warned = True

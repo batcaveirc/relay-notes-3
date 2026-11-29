@@ -265,6 +265,8 @@ class SharedCommands:
                 f"quiet moments, a song from DarkClaw now and then; quiet while chat flows. "
                 f"Rooms: {p}part #room — leave a room now (any but a bridged one). "
                 f"Bridge admin: {p}ircjoin {p}ircleave {p}irctopic {p}ircinfo {p}ircreconnect. "
+                f"Who is it: {p}find <nick|host/IP> — hosts used, other nicks on them and renames, "
+                f"across every room I am in plus the join log. "
                 f"Automatic: {p}mod on|off — I cover what DarkClaw cannot see: "
                 f"disguised text, mass pings, colour flooding, adverts, walls "
                 f"of text, join flooding. Warn first, kick second, never a ban."

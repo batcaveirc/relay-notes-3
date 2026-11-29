@@ -230,6 +230,29 @@ class MemoryCog(commands.Cog, name="Memory"):
         more = f" (+{len(hits) - 3} older)" if len(hits) > 3 else ""
         return f'{len(hits)} for "{needle[:40]}" — {body}{more}'
 
+    async def irc_identity(self, needle: str, local: str, joinlog_channel) -> str:
+        """$find <nick|host> for operators: her live index, then the Discord
+        join/leave log (which survives restarts and carries every host)."""
+        q = (needle or "").strip().lower().lstrip("*!@")
+        found = []
+        if joinlog_channel is not None and len(q) >= 3:
+            since = datetime.now(timezone.utc) - timedelta(days=_WINDOW_DAYS)
+            try:
+                async for msg in joinlog_channel.history(limit=_SCAN, after=since, oldest_first=False):
+                    for line in (msg.content or "").splitlines():
+                        if q in line.lower():
+                            found.append((msg.created_at, line.replace("`", "")[:160]))
+                    if len(found) >= 8:
+                        break
+            except Exception as e:  # noqa: BLE001
+                found.append((None, f"(could not read the join log: {e})"))
+        now = datetime.now(timezone.utc)
+        hist = " · ".join(f"[{_ago((now - at).total_seconds()).strip()}] {line}" if at else line
+                          for at, line in found[:6])
+        if local or hist:
+            return " — ".join(x for x in (f"Now: {local}" if local else "", f"Log: {hist}" if hist else "") if x)
+        return await self.irc_find(needle)
+
     async def irc_stats(self) -> str:
         total, talkers, hours, rooms = await self.activity()
         if not total:
