@@ -29,6 +29,7 @@ from utils.relay_state import (
 from utils.staralign_relay import relay_to_staralign
 from utils.host import Host
 from utils.disrupters import DisrupterWatch
+from utils.style import style as style_line, plain as plain_text
 
 _RECONNECT_DELAY_MIN = 15    # initial reconnect delay (seconds)
 _RECONNECT_DELAY_MAX = 120   # cap for exponential backoff
@@ -1180,7 +1181,8 @@ class IRCBridge:
             mine = "|".join(re.escape(n) for n in {self._nick.lower(), config.IRC_NICK.lower()} if n)
             ask_text = re.sub(rf"^\s*(?:{mine})\s*[:,]?\s*", "", prompt, flags=re.I).strip() or prompt
             fut = asyncio.run_coroutine_threadsafe(
-                ask(ask_text, context=context, me=self._nick), self.loop)
+                ask(ask_text, context=context, me=self._nick,
+                    adult=self._nsfw.room_is_adult(irc_ch)), self.loop)
             fut.add_done_callback(_done)
             return True
         except Exception as e:  # noqa: BLE001
@@ -1697,12 +1699,21 @@ class IRCBridge:
         (host, AI replies); relayed Discord messages go through _queue directly,
         or they would echo straight back to Discord.
         """
-        self._queue(irc_channel, text)
+        # The owner's fonts and a colour on IRC (utils/style.py, as DarkClaw);
+        # Discord gets the same letters without IRC colour codes.
+        styled = text
+        if os.getenv("STYLE_LINES", "on").lower() not in ("0", "off", "no", "false") \
+                and not re.search(r"[\x02\x03\x1d\x1f]", text):
+            try:
+                styled = style_line(text, names=list(self.get_channel_nicks(irc_channel)))
+            except Exception:  # noqa: BLE001
+                styled = text
+        self._queue(irc_channel, styled)
         try:
             disc_ch = self.get_discord_for_irc(irc_channel)
             if disc_ch is not None and relay_state.is_enabled(RELAY_TO_DISCORD):
                 self._relay_to_discord(
-                    f"**[{_room_label(irc_channel)}]** `{self._nick or config.IRC_NICK}`: {text}",
+                    f"**[{_room_label(irc_channel)}]** `{self._nick or config.IRC_NICK}`: {plain_text(styled)}",
                     discord_channel=disc_ch,
                 )
         except Exception as e:  # noqa: BLE001 — a mirror failure must not stop the IRC line

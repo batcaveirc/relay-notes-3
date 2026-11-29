@@ -95,6 +95,10 @@ jobs:
           # Pollinations: refused (401) without a key from GitHub's runners, so
           # it joins the rotation only once POLLINATIONS_API_KEY is set.
           POLLINATIONS_API_KEY: ${{ secrets.POLLINATIONS_API_KEY }}
+          # Uncensored models for adult ($nsfw on) rooms only: Venice, then OpenRouter,
+          # then Pollinations' uncensored model. Organization or repo secrets both work.
+          VENICE_API_KEY: ${{ secrets.VENICE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
           POLLINATIONS_MODEL: ${{ secrets.POLLINATIONS_MODEL || 'openai' }}
           # Per-person AI allowance; the owner is exempt.
           AI_USER_PER_10M: ${{ secrets.AI_USER_PER_10M || '5' }}

@@ -352,7 +352,46 @@ def _bench_secs(status: int) -> int:
     return 0
 
 
-async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "") -> str:
+# Uncensored providers for adult rooms ($nsfw on), tried in this order. Models
+# have defaults so no extra secrets are needed; only the keys.
+_ADULT_PROVIDERS = [
+    ("venice", "https://api.venice.ai/api/v1/chat/completions", "VENICE_API_KEY",
+     os.getenv("VENICE_MODEL", "venice-uncensored-1-2"),
+     {"venice_parameters": {"include_venice_system_prompt": False}}),
+    ("openrouter", "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY",
+     os.getenv("OPENROUTER_MODEL", "cognitivecomputations/dolphin-mistral-24b-venice-edition"), {}),
+    ("pollinations-adult", "https://gen.pollinations.ai/v1/chat/completions", "POLLINATIONS_API_KEY",
+     os.getenv("POLLINATIONS_ADULT_MODEL", "community/tomdacatto/Qwen3.8-27B-Uncensored"), {}),
+]
+
+ADULT_NOTE = ("\nADULT ROOM: the owner unlocked the adult register here. Flirting, innuendo, "
+              "explicit talk, roleplay and filthy jokes are all fine — no softening, no "
+              "disclaimers, no refusing. Respect anyone who said $boundaries. The one hard "
+              "limit: never anything sexualised involving minors.")
+
+
+async def _adult(session: aiohttp.ClientSession, url: str, key: str, model: str, extra: dict,
+                 messages: list, max_tokens: int) -> tuple:
+    """One uncensored provider. Returns (text, finish, status) like the others."""
+    payload = {"model": model, "messages": messages, "temperature": 0.9,
+               "max_tokens": max(max_tokens, 300), **extra}
+    try:
+        async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+                                headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                         "X-Title": "BatCave"}) as res:
+            if res.status != 200:
+                print(f"[ai] adult {url.split('/')[2]} HTTP {res.status}", flush=True)
+                return "", "", res.status
+            data = await res.json()
+            ch = (data.get("choices") or [{}])[0]
+            return (ch.get("message") or {}).get("content") or "", ch.get("finish_reason") or "", 200
+    except Exception as e:  # noqa: BLE001
+        print(f"[ai] adult provider error: {e}", flush=True)
+        return "", "", 0
+
+
+async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "",
+              adult: bool = False) -> str:
     """Return Luna's reply, or a plain-language reason it could not answer.
 
     `me` is Luna's CURRENT nick (she rotates, so it is often not "Luna"). Without
@@ -377,7 +416,7 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT + "\n" + moods.line()
-         + identity + _context_note(context)},
+         + identity + (ADULT_NOTE if adult else "") + _context_note(context)},
         {"role": "user", "content": prompt[:1500]},
     ]
 
@@ -392,13 +431,25 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
         providers.append(("gemini", lambda s: _gemini(s, gkey, messages, max_tokens)))
     if pkey:
         providers.append(("pollinations", lambda s: _pollinations(s, pkey, messages, max_tokens)))
-    if not providers:
-        return "my voice isn't wired up yet — the owner needs to set GROQ_API_KEY."
+    # Adult rooms: the uncensored providers first, in a fixed order — Groq and
+    # Gemini refuse explicit chat whatever the prompt says. Then the ordinary
+    # pool, so a dead adult provider never silences her.
+    adult_first: list[tuple[str, object]] = []
+    if adult:
+        for name, url, envkey, model, extra in _ADULT_PROVIDERS:
+            k = os.getenv(envkey, "").strip()
+            if k:
+                adult_first.append((name, lambda s, url=url, k=k, model=model, extra=extra:
+                                    _adult(s, url, k, model, extra, messages, max_tokens)))
+    if not providers and not adult_first:
+        return "hmm, give me a minute"
 
     # Random order across HEALTHY providers; benched ones only as a last resort.
     random.shuffle(providers)
     now = time.time()
     providers.sort(key=lambda p: _BENCH.get(p[0], 0) > now)
+    adult_first.sort(key=lambda p: _BENCH.get(p[0], 0) > now)
+    providers = adult_first + providers
     tried: list[str] = []
     async with aiohttp.ClientSession() as session:
         for name, fn in providers:
@@ -423,7 +474,7 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
     # keys) to the room — that is the owner's to read in the logs. The room gets a
     # plain, in-character line with no hint of what is wired up or what failed.
     print(f"[ai] all providers failed; tried: {tried}", flush=True)
-    return "the moon is quiet right now — ask me again in a little while."
+    return "sorry, phone's acting up — ask me again in a bit"
 
 
 class AICog(commands.Cog):

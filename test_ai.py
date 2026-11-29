@@ -93,7 +93,12 @@ c("the messages are built once and reused for every provider",
 # by reading the source.
 import asyncio, os as _os
 print("\n— provider rotation: a dead provider is benched, the next one answers —")
-c("OpenRouter is gone (retired 2026-10-08)", "openrouter" not in _cog.lower())
+# CHANGED ON PURPOSE 2026-11-29 (owner): OpenRouter is back, ONLY for adult
+# rooms, alongside Venice and Pollinations' uncensored model. Never in the
+# ordinary rotation.
+c("OpenRouter is only an adult-room provider",
+  "openrouter" not in _cog.lower().split("_adult_providers = [")[0].split("async def ask(")[-1]
+  and "openrouter.ai" in _cog)
 c("Gemini's hidden thinking is switched off", '"reasoning_effort": "none"' in _cog)
 
 def _run(prompt="hi", keys=("GROQ_API_KEY", "GEMINI_API_KEY"), groq=None, gemini=None, poll=None):
