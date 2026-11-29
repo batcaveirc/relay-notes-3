@@ -183,8 +183,11 @@ c("a normal user's top help shows no mod command names",
   not any(w in top_user for w in ("irckick", "ircban", "devoice", "{p}op")),
   "the owner asked that ordinary users not even get to know them")
 c("and does not even point them at $help mod", "help mod" not in top_user)
-c("a normal user asking $help mod is refused",
-  sc.cmd_help("irc", "randomuser", "mod") == "That half is for operators.")
+# CHANGED ON PURPOSE 2026-11-29 (owner: "hide things from normal users"): even
+# the refusal told them a mod list exists. They now just get the normal help.
+_um = sc.cmd_help("irc", "randomuser", "mod")
+c("a normal user asking $help mod learns nothing about it",
+  "irckick" not in _um and "operators" not in _um and _um == sc.cmd_help("irc", "randomuser", ""))
 c("but an operator still sees the mod list",
   "op" in sc.cmd_help("irc", "vikram", "mod").lower()
   and "irckick" in sc.cmd_help("irc", "vikram", "mod"))

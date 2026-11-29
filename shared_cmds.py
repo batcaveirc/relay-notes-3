@@ -253,7 +253,7 @@ class SharedCommands:
             # help is told it is not theirs rather than shown the list. The
             # commands are already gated for USE; this hides them from view too.
             if not is_irc_owner(name, self.bridge, self._channel):
-                return "That half is for operators."
+                return self.cmd_help(platform, name, "")      # reveal nothing
             return (
                 f"[\x02Moderation\x02] From Discord, acting on the room you are "
                 f"pointed at ({p}to): "
@@ -261,14 +261,11 @@ class SharedCommands:
                 f"{p}mute {p}unmute <nick> · "
                 f"{p}irckick <nick> [reason] · {p}ircban {p}ircunban <nick> · "
                 f"{p}ircwho who is in the room. "
-                f"{p}nsfw on|off — set a room to adult mode (writes the 18+ notice "
-                f"into its topic). "
-                f"{p}ai on|off|status — per-room AI toggle (on in home rooms, "
-                f"off in rooms I was only invited into). "
                 f"{p}$host on [#room]|off|status — host the room (invites only from the #room you name): greet newcomers, icebreakers in "
                 f"quiet moments, a song from DarkClaw now and then; quiet while chat flows. "
                 f"Rooms: {p}part #room — leave a room now (any but a bridged one). "
-                f"Automatic: {p}mod on|off — I cover what Dracula cannot see: "
+                f"Bridge admin: {p}ircjoin {p}ircleave {p}irctopic {p}ircinfo {p}ircreconnect. "
+                f"Automatic: {p}mod on|off — I cover what DarkClaw cannot see: "
                 f"disguised text, mass pings, colour flooding, adverts, walls "
                 f"of text, join flooding. Warn first, kick second, never a ban."
             )
@@ -295,6 +292,14 @@ class SharedCommands:
                 f"{p}stats — who talks here and when · "
                 f"{p}seen <nick> · {p}mood"
             )
+        if sub in ("owner",) and is_strict_owner(name):
+            return (
+                f"[\x02Owner\x02] Where I speak: only {self.bridge._main_room() if self.bridge else '#batcave'} "
+                f"by myself. {p}ai on #room lets me talk (and relay) in another room, {p}ai off #room "
+                f"silences it again — works from anywhere. {p}mod on|off #room moderates one room. "
+                f"{p}nsfw on|off makes a room adult (uncensored models there). DarkClaw's !!aicheck "
+                f"shows what every AI key has left today."
+            )
         if sub in ("irc", "bridge"):
             # $to matters most here. Two IRC rooms feed one Discord channel, so
             # without it everything typed in Discord goes to whichever room was
@@ -304,15 +309,13 @@ class SharedCommands:
                 f"[\x02Bridge\x02] {p}to <#room> — choose which IRC room this "
                 f"Discord channel talks to; {p}to alone shows where messages go. "
                 f"Or start one message with a room name to send just that line "
-                f"there. Also: {p}ping · {p}nicks who is here · {p}say <msg> "
-                f"cross-post · {p}ircjoin {p}ircleave {p}irctopic {p}ircinfo "
-                f"{p}ircreconnect"
+                f"there. Also: {p}ping · {p}nicks who is here · {p}say <msg> cross-post"
             )
         # The first line states what Luna is. HybridIRC's relay policy asks
         # that relay bots be clearly identified and that users know their
         # messages leave the channel — and it is simply fair warning.
         return (
-            f"\x02Luna\x02 — I bridge this room to a linked room elsewhere; "
+            f"I bridge this room to a linked room elsewhere; "
             f"what you type here is relayed, and replies come back tagged. "
             f"(prefix \x02{p}\x02) — "
             f"Talk to me: just say my name, or {p}ai <question> · "
@@ -324,6 +327,7 @@ class SharedCommands:
             # $help mod carries them, and only shows them to operators.
             f"More: {p}help memory | {p}help fun | {p}help bridge | {p}help nsfw"
             + (f" | {p}help mod" if is_irc_owner(name, self.bridge, self._channel) else "")
+            + (f" | {p}help owner" if is_strict_owner(name) else "")
         )
 
 
