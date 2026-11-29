@@ -122,11 +122,14 @@ c("only eligible people: never ops, our bots, services, people already here, or 
 c("never anybody from a room she merely sits in", not names & {"neha", "kiran"}, str(names))
 n1 = len(w.invites); w.t += 60; w.talk("megha", "z"); w.talk("pinto", "q"); w.tick()
 c("and the next batch waits minutes", len(w.invites) == n1, str(w.invites))
+# CHANGED ON PURPOSE 2026-11-28 (owner): host fills an EMPTY room first.
 w2 = W(); w2.invites = []
-w2.h.members = lambda ch: ["riya", "arjun"]; w2.h.prefixed = lambda ch, n: False
+w2.h.members = lambda ch: ["riya", "priya7"] if ch == "#src" else []
+w2.h.prefixed = lambda ch, n: False
 w2.h.invite = lambda n, ch: w2.invites.append(n)
 w2.h.on("#room", "#src"); w2.t += 13 * 60; w2.tick()
-c("not into a silent room", not w2.invites, str(w2.invites))
+c("a silent, empty room is invited into too", w2.invites == ["riya", "priya7"] or set(w2.invites) == {"riya", "priya7"},
+  str(w2.invites))
 c("status names the source", "inviting from #src" in w.h.status("#room"), w.h.status("#room"))
 
 
@@ -158,6 +161,18 @@ w.talk("megha", "x", ago=60); w.talk("pinto", "y", ago=30); w.tick()
 c("a batch is 15 people", len(w.invites) == 15, f"{len(w.invites)}: {w.invites}")
 c("all from the feminine half — never arjun, rahul_22, a minor or a service",
   all(n.startswith("priya") for n in w.invites), str(w.invites))
+
+
+print("\n— starting the room —")
+w = W(); w.h.members = lambda ch: ["megha", "pinto", "Luna1"]; w.h.on("#room"); w.tick()
+c("a silent room with people gets an opener naming two of them",
+  len(w.said) == 1 and "megha" in w.said[0] and "pinto" in w.said[0], str(w.said))
+w = W(); w.h.members = lambda ch: ["megha"]; w.h.on("#room"); w.tick()
+c("not with only one person present", not w.said, str(w.said))
+w = W(); w.h.on("#room"); w.h.on_join("#room", "riya"); w.h.on_join("#room", "sana"); w.h.on_join("#room", "Upir42")
+w.tick()
+c("arrivals welcomed together by name, never our bots",
+  len(w.said) == 1 and "riya and sana" in w.said[0] and "Upir42" not in w.said[0], str(w.said))
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

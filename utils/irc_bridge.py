@@ -2536,6 +2536,10 @@ class IRCBridge:
                 self._joinlog(f"➡️ `{nick.replace('`', chr(39))}` joined {channel} — "
                               f"`{self._host_of(line)}`"
                               + (f" · account `{acct}`" if acct else " · unregistered"))
+            try:
+                self._host.on_join(channel, nick)
+            except Exception as e:  # noqa: BLE001
+                print(f"[host] on_join: {e}", flush=True)
             if nick.lower() == config.IRC_NICK.lower():
                 # No NAMES here. The server sends the member list (353/366) on
                 # every JOIN by itself; asking again doubled the traffic at

@@ -48,6 +48,8 @@ TICK_EVERY = 60.0
 SEAT_WINDOW = 10 * MIN
 SEAT_PEOPLE = 3
 SEAT_LINES = 10
+ARRIVAL_WITHIN = 3 * MIN
+OPENER_SILENCE = 5 * MIN
 INVITE_GAP_MIN = 6 * MIN
 INVITE_GAP_MAX = 12 * MIN
 # Owner, 2026-11-28: "at least 15 ppl" per batch. The bridge spaces them out.
@@ -67,6 +69,12 @@ ICEBREAKERS = (
     "{a} {b} — rain or winter? defend your answer",
     "so {a}, {b}: dream holiday, no budget?",
     "{a}, {b} — weirdest thing you believed as a kid?",
+)
+WELCOMES = (
+    "welcome in {n} ✨ where's everyone joining from?",
+    "heyy {n}! glad you're here, how's the day been?",
+    "{n} welcome 🌙 quick icebreaker: mountains or beaches?",
+    "hii {n}, make yourselves comfy — what's the vibe tonight?",
 )
 GREETINGS = (
     "hiii {n} ✨",
@@ -164,6 +172,12 @@ class Host:
                 f"{s['played']} songs (DJ: {dj}), {src}. Right now: {self._mood(s['chan'])}.")
 
     # ── input ───────────────────────────────────────────────────────────
+    def on_join(self, chan: str, nick: str) -> None:
+        s = self.rooms.get(chan.lower())
+        if s is None or not nick or self.is_ours(nick):
+            return
+        s.setdefault("arrivals", []).append((nick, self.now()))
+
     def on_line(self, chan: str, nick: str, msg: str) -> None:
         """Every line in a room she is in, hers included (so she knows she spoke)."""
         k = chan.lower()
@@ -202,9 +216,8 @@ class Host:
         t = self.now()
         if not s["source"] or self.invite is None or t - s["last_invite"] < s["invite_gap"]:
             return
-        active = {e[1].lower() for e in self._human(s["chan"], ACTIVE_WINDOW)}
-        if len(active) < 2:
-            return
+        # No "is anyone talking?" test: the owner wants an empty room FILLED
+        # first, then started ("its not inviting people and starting the room").
         humans = [n for n in self.members(s["chan"]) if not self.is_ours(n)]
         if len(humans) >= ROOM_TARGET:
             return
@@ -268,6 +281,7 @@ class Host:
             return
         self._last_tick = t
         for s in list(self.rooms.values()):
+            s.setdefault("arrivals", [])
             if s["busy"]:
                 continue
             try:
@@ -287,7 +301,21 @@ class Host:
         if s.get("seated"):
             s["seated"] = False
             self.log(f"[host] {chan}: room slowed down, hosting again")
+        # Invitations first, whatever the room is doing (an INVITE never
+        # interrupts anyone).
+        self._maybe_invite(s)
         quiet = self._flowing(chan) or self._ours_within(chan, BOT_QUIET)
+
+        # People who just arrived — mostly the ones we invited.
+        s["arrivals"] = [a for a in s["arrivals"] if t - a[1] <= ARRIVAL_WITHIN]
+        if not quiet and s["arrivals"] and t - s["last_greet"] >= GREET_GAP:
+            names = list(dict.fromkeys(a[0] for a in s["arrivals"]))[:3]
+            s["arrivals"] = []
+            s["last_greet"] = t
+            s["greeted"] += len(names)
+            who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+            self._emit(s, random.choice(WELCOMES).replace("{n}", who))
+            return
 
         g = s["greet_for"]
         if g and t - g[1] > GREET_WITHIN:
@@ -305,14 +333,18 @@ class Host:
             recent = self._human(chan, LULL_WINDOW)
             people = list(dict.fromkeys(e[1] for e in recent))
             s["ice"] = [x for x in s["ice"] if t - x < 60 * MIN]
-            if (len(people) >= 2 and recent and t - recent[-1][0] >= LULL_AFTER
-                    and t - s["last_ice"] >= ICE_GAP and len(s["ice"]) < ICE_PER_HOUR):
+            ice_ok = t - s["last_ice"] >= ICE_GAP and len(s["ice"]) < ICE_PER_HOUR
+            if (len(people) >= 2 and recent and t - recent[-1][0] >= LULL_AFTER and ice_ok):
                 self._icebreak(s, people[-2:], recent)
                 return
-
-        # Invitations are silent (an INVITE goes to the person, not the room),
-        # so they ride alongside whatever else this tick does.
-        self._maybe_invite(s)
+            # A SILENT room with people in it: start a conversation between two.
+            silent_for = t - recent[-1][0] if recent else float("inf")
+            present = [n for n in self.members(chan) if not self.is_ours(n)
+                       and not re.search(r"serv$|^chanbot$|^cloudbot$", n, re.I)]
+            if ice_ok and silent_for >= OPENER_SILENCE and len(present) >= 2:
+                pair = sorted(present, key=lambda _: self.rnd())[:2]
+                self._icebreak(s, pair, recent)
+                return
 
         # A song while people are talking. Not on top of one of our own lines.
         active = {e[1].lower() for e in self._human(chan, ACTIVE_WINDOW)}
@@ -345,7 +377,9 @@ class Host:
             self._emit(s, canned)
             return
         talk = "\n".join(f"{n}: {m[:140]}" for _, n, m in recent[-8:])
-        prompt = (f"The room went quiet. {a} and {b} were both here just now. Recent lines:\n{talk}\n\n"
+        opening = (f"The room went quiet. {a} and {b} were both here just now. Recent lines:\n{talk}\n\n"
+                   if talk else f"The room is silent. {a} and {b} are both here; nobody has spoken yet.\n\n")
+        prompt = (opening +
                   f"Say ONE short, casual line that gets {a} and {b} talking to EACH OTHER — a light "
                   f"question or playful observation connecting something either said. Name both. "
                   f"Under 20 words. No greeting, no explanation.")
