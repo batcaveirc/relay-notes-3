@@ -336,7 +336,7 @@ class IRCBridge:
         self._recent: Dict[str, deque] = {}
         # $$host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
         self._host = Host(
-            say=lambda ch, text: self._queue(ch, text),
+            say=lambda ch, text: self._say_mirrored(ch, text),
             is_ours=lambda n: str(n).lower() == (self._nick or "").lower() or self.is_one_of_ours(n),
             me=lambda: self._nick or config.IRC_NICK,
             dj_in=lambda ch: self._dj_in(ch),
@@ -1110,7 +1110,7 @@ class IRCBridge:
                 return False
             if q == "joke":
                 print(f"[irc_bridge] {nick} hit the per-person AI limit — redirected.", flush=True)
-                self._queue(irc_ch, random.choice(_OVERUSE_LINES).replace("{n}", nick))
+                self._say_mirrored(irc_ch, random.choice(_OVERUSE_LINES).replace("{n}", nick))
                 self._ai_cooldown[key] = now
                 self._ai_last_channel = now
                 return True
@@ -1161,7 +1161,7 @@ class IRCBridge:
                     chunks.append(rest[:cut])
                     rest = rest[cut:].lstrip()
                 for i, ch in enumerate(chunks):
-                    self._queue(irc_ch, f"{nick}: {ch}" if i == 0 else ch)
+                    self._say_mirrored(irc_ch, f"{nick}: {ch}" if i == 0 else ch)
 
         try:
             # Strip our OWN nick if the line opens by addressing us, so she
@@ -1661,6 +1661,26 @@ class IRCBridge:
                 pass
 
     # ── Send queue ────────────────────────────────────────────────────────────
+
+    def _say_mirrored(self, irc_channel: str, text: str) -> None:
+        """Say something in a room AND show it in the bridged Discord channel.
+
+        IRC never echoes our own PRIVMSG back, so the relay that copies every
+        line into Discord never saw Andromeda's own — the owner: "i dont see
+        messages of andromeda bot in discord". Only for lines she authors
+        (host, AI replies); relayed Discord messages go through _queue directly,
+        or they would echo straight back to Discord.
+        """
+        self._queue(irc_channel, text)
+        try:
+            disc_ch = self.get_discord_for_irc(irc_channel)
+            if disc_ch is not None and relay_state.is_enabled(RELAY_TO_DISCORD):
+                self._relay_to_discord(
+                    f"**[{_room_label(irc_channel)}]** `{self._nick or config.IRC_NICK}`: {text}",
+                    discord_channel=disc_ch,
+                )
+        except Exception as e:  # noqa: BLE001 — a mirror failure must not stop the IRC line
+            print(f"[irc_bridge] discord mirror failed: {e}", flush=True)
 
     def _queue(self, irc_channel: str, text: str, verb: str = "PRIVMSG"):
         """verb is NOTICE for command replies: a NOTICE to a nick is the IRC

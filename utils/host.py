@@ -25,6 +25,7 @@ import time
 from collections import deque
 from datetime import datetime, timedelta, timezone
 
+from utils.hostlines import Lines
 from utils.nickrules import invitable
 
 MIN = 60.0
@@ -41,7 +42,7 @@ ACTIVE_WINDOW = 15 * MIN
 SONG_GAP_MIN = 20 * MIN
 SONG_GAP_MAX = 35 * MIN
 SONG_BOT_QUIET = 2 * MIN
-AI_PER_HOUR = 6
+AI_PER_HOUR = 10
 TICK_EVERY = 60.0
 # Back seat: this many people with this many lines in the window means the room
 # is carrying itself — no greetings, icebreakers, invites or songs.
@@ -132,6 +133,7 @@ class Host:
         self.prefixed = prefixed or (lambda ch, n: True)
         self.invite = invite
         self.invited: dict[str, float] = {}
+        self.say_lines = Lines(rnd)      # what she says (self.lines is room history)
         self.ai, self.log, self.now, self.rnd = ai, log, now, rnd
         self.ai_per_hour = ai_per_hour
         self.rooms: dict[str, dict] = {}
@@ -316,7 +318,12 @@ class Host:
             s["last_greet"] = t
             s["greeted"] += len(names)
             who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-            self._emit(s, random.choice(WELCOMES).replace("{n}", who))
+            # Hand them to somebody already here: whoever spoke last, else
+            # anyone present who is not one of the newcomers.
+            new = {n.lower() for n in names}
+            spoke = [e[1] for e in reversed(self._human(chan, 30 * MIN))]
+            pool = [n for n in spoke + self.members(chan) if n.lower() not in new and not self.is_ours(n)]
+            self._welcome(s, who, pool[0] if pool else "", self._human(chan, LULL_WINDOW))
             return
 
         g = s["greet_for"]
@@ -368,13 +375,50 @@ class Host:
             self._emit(s, f"!!yt {song}")
             self.log(f"[host] {chan}: asked {dj} for '{song}'")
 
+    def _dont_repeat(self) -> str:
+        r = self.say_lines.recent()
+        return f"\nDo NOT ask anything like these, already asked: {' | '.join(r)}" if r else ""
+
+    def _welcome(self, s: dict, who: str, other: str, recent: list) -> None:
+        """A newcomer: greet them like a person would, then hand them to someone."""
+        canned = self.say_lines.welcome(who, other)
+        if not self._ai_allowed():
+            self._emit(s, canned)
+            return
+        talk = "\n".join(f"{n}: {m[:140]}" for _, n, m in recent[-6:])
+        prompt = (f"{who} just walked into the room."
+                  + (f" {other} is here too." if other else " Nobody else is talking right now.")
+                  + (f" Recent lines:\n{talk}\n\n" if talk else "\n\n")
+                  + f"Write ONE warm, casual line the way a friendly regular would — not a host, not a "
+                    f"bot. Greet {who} by name"
+                  + (f" and get them talking with {other} (name both): a fresh, personal question for "
+                     f"the two of them, or a hook from the recent chat." if other
+                     else ", and ask them something fresh and personal.")
+                  + " Under 25 words. No explanation." + self._dont_repeat())
+        first = re.split(r",| and ", who)[0].strip()
+        s["busy"] = True
+
+        def done(text):
+            s["busy"] = False
+            line = " ".join(str(text or "").split())
+            ok = line and first in line and (not other or other in line) and len(line) <= 240
+            if ok:
+                self.say_lines.note_ai(line)
+            self._emit(s, line if ok else canned)
+
+        try:
+            self.ai(prompt, done)
+        except Exception:                 # noqa: BLE001
+            s["busy"] = False
+            self._emit(s, canned)
+
     def _icebreak(self, s: dict, pair: list, recent: list) -> None:
         t = self.now()
         s["last_ice"] = t
         s["ice"].append(t)
         s["icebreakers"] += 1
         a, b = pair
-        canned = random.choice(ICEBREAKERS).format(a=a, b=b)
+        canned = self.say_lines.pair(a, b)
         if not self._ai_allowed():
             self._emit(s, canned)
             return
@@ -382,15 +426,18 @@ class Host:
         opening = (f"The room went quiet. {a} and {b} were both here just now. Recent lines:\n{talk}\n\n"
                    if talk else f"The room is silent. {a} and {b} are both here; nobody has spoken yet.\n\n")
         prompt = (opening +
-                  f"Say ONE short, casual line that gets {a} and {b} talking to EACH OTHER — a light "
-                  f"question or playful observation connecting something either said. Name both. "
-                  f"Under 20 words. No greeting, no explanation.")
+                  f"Say ONE short, casual line, like a friendly regular would, that gets {a} and {b} "
+                  f"talking to EACH OTHER — a fresh, specific question or a playful observation (use "
+                  f"something either said if you can). Name both. Under 22 words. No greeting, no "
+                  f"explanation." + self._dont_repeat())
         s["busy"] = True
 
         def done(text):
             s["busy"] = False
             line = " ".join(str(text or "").split())
             ok = line and a in line and b in line and len(line) <= 220
+            if ok:
+                self.say_lines.note_ai(line)
             self._emit(s, line if ok else canned)
 
         try:
