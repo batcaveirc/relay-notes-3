@@ -51,8 +51,34 @@ c("Venice out of credit → OpenRouter", calls[:2] == ["api.venice.ai", "openrou
 out, calls, _ = run(True, ("GROQ_API_KEY", "VENICE_API_KEY"), {"api.venice.ai": ("", "", 500)})
 c("all adult providers down → the ordinary pool still answers", out == "groq says hi" and "groq" in calls, f"{calls}")
 out, calls, prompts = run(False, ("GROQ_API_KEY", "VENICE_API_KEY", "OPENROUTER_API_KEY"), {})
-c("an ordinary room never touches the adult providers", calls == ["groq"], f"{calls}")
+# CHANGED ON PURPOSE 2026-11-29 (owner: use the keys for ordinary chat too).
+# An ordinary room may reach OpenRouter's free router, but no adult provider is
+# asked FIRST and the prompt carries no ADULT ROOM note (checked below too).
+c("an ordinary room asks the ordinary pool first, not an adult provider",
+  calls[0] in ("groq", "openrouter.ai") and "ADULT ROOM" not in "".join(prompts), f"{calls}")
 src = open("utils/irc_bridge.py").read()
 c("the bridge passes adult=room_is_adult(...)", "adult=self._nsfw.room_is_adult(irc_ch)" in src)
+
+print("\n— the same keys in ordinary chat —")
+seen = []
+async def fa(session, url, key, model, extra, messages, mt):
+    seen.append((url.split("/")[2], model)); return ("", "", 500)
+async def fg(session, *a):
+    seen.append(("groq", "")); return ("", "", 500)
+saved = {k: os.environ.get(k) for k in ("GROQ_API_KEY", "GEMINI_API_KEY", "POLLINATIONS_API_KEY", "VENICE_API_KEY", "OPENROUTER_API_KEY")}
+for k in saved: os.environ.pop(k, None)
+os.environ.update(GROQ_API_KEY="x", OPENROUTER_API_KEY="x", VENICE_API_KEY="x")
+ra, rg = ai._adult, ai._groq
+ai._adult, ai._groq = fa, fg; ai._BENCH.clear()
+try:
+    asyncio.run(ai.ask("hi"))
+finally:
+    ai._adult, ai._groq = ra, rg
+    for k, v in saved.items():
+        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+c("an ordinary room uses OpenRouter's FREE router", ("openrouter.ai", "openrouter/free") in seen, str(seen))
+c("and Venice (paid) only as the very last resort", seen[-1] == ("api.venice.ai", "qwen-3-8-flash"), str(seen))
+c("never the uncensored adult models in an ordinary room",
+  not any(m in ("venice-uncensored-1-2", "cognitivecomputations/dolphin-mistral-24b-venice-edition") for _, m in seen), str(seen))
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

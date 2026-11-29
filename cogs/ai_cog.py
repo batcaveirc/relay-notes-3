@@ -431,6 +431,15 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
         providers.append(("gemini", lambda s: _gemini(s, gkey, messages, max_tokens)))
     if pkey:
         providers.append(("pollinations", lambda s: _pollinations(s, pkey, messages, max_tokens)))
+    # The same keys for ordinary chat (owner, 2026-11-29). OpenRouter's FREE
+    # router shares the rotation (50/day, 1000/day once 10 credits were ever
+    # bought; resets 00:00 UTC). Venice spends paid balance: last resort only.
+    okey = os.getenv("OPENROUTER_API_KEY", "").strip()
+    vkey = os.getenv("VENICE_API_KEY", "").strip()
+    if okey:
+        providers.append(("openrouter", lambda s: _adult(s, "https://openrouter.ai/api/v1/chat/completions", okey,
+                                                         os.getenv("OPENROUTER_CHAT_MODEL", "openrouter/free"),
+                                                         {}, messages, max_tokens)))
     # Adult rooms: the uncensored providers first, in a fixed order — Groq and
     # Gemini refuse explicit chat whatever the prompt says. Then the ordinary
     # pool, so a dead adult provider never silences her.
@@ -441,7 +450,7 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
             if k:
                 adult_first.append((name, lambda s, url=url, k=k, model=model, extra=extra:
                                     _adult(s, url, k, model, extra, messages, max_tokens)))
-    if not providers and not adult_first:
+    if not providers and not adult_first and not vkey:
         return "hmm, give me a minute"
 
     # Random order across HEALTHY providers; benched ones only as a last resort.
@@ -450,6 +459,11 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
     providers.sort(key=lambda p: _BENCH.get(p[0], 0) > now)
     adult_first.sort(key=lambda p: _BENCH.get(p[0], 0) > now)
     providers = adult_first + providers
+    if vkey:
+        providers.append(("venice-chat", lambda s: _adult(s, "https://api.venice.ai/api/v1/chat/completions", vkey,
+                                                          os.getenv("VENICE_CHAT_MODEL", "qwen-3-8-flash"),
+                                                          {"venice_parameters": {"include_venice_system_prompt": False}},
+                                                          messages, max_tokens)))
     tried: list[str] = []
     async with aiohttp.ClientSession() as session:
         for name, fn in providers:
