@@ -25,12 +25,23 @@ def font_of_day(ts: float | None = None) -> str:
     return FONTS[int((ts if ts is not None else time.time()) // 86400) % len(FONTS)]
 
 
+_last_font = ""
+
+
+def next_font(rnd=random.random) -> str:
+    """A different font every line, never the same twice running (owner)."""
+    global _last_font
+    pool = [f for f in FONTS if f != _last_font]
+    _last_font = pool[int(rnd() * len(pool)) % len(pool)]
+    return _last_font
+
+
 def style(text: str, names=(), font: str | None = None, color: str | None = "", rnd=random.random) -> str:
     text = str(text)
     if re.match(r"^\s*(!!|\$\$?|\.)\S", text):
         return text                                    # a command must arrive as typed
     keep_names = {n.lower() for n in names}
-    m = _MAPS.get(font or font_of_day(), {})
+    m = _MAPS.get(font or next_font(), {})
     out = []
     for tok in re.split(r"(\s+)", text):
         if not tok or tok.isspace():
