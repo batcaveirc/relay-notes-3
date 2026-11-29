@@ -28,6 +28,7 @@ from utils.relay_state import (
 )
 from utils.staralign_relay import relay_to_staralign
 from utils.host import Host
+from utils.disrupters import DisrupterWatch
 
 _RECONNECT_DELAY_MIN = 15    # initial reconnect delay (seconds)
 _RECONNECT_DELAY_MAX = 120   # cap for exponential backoff
@@ -334,6 +335,7 @@ class IRCBridge:
         # summary of the 1872 novella Carmilla. In memory only, tiny, and it
         # is the live tail; the durable record still lives in Discord.
         self._recent: Dict[str, deque] = {}
+        self._disrupters = DisrupterWatch()   # shadow-room abusers → ::flag to DarkClaw
         # $$host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
         self._host = Host(
             say=lambda ch, text: self._say_mirrored(ch, text),
@@ -1347,13 +1349,15 @@ class IRCBridge:
         and invited nobody for fifteen minutes. One JOIN per room per 10 min."""
         now = time.time()
         tried = self.__dict__.setdefault("_host_join_tried", {})
-        for st in list(self._host.rooms.values()):
-            for room in [r for r in (st.get("source") or "").split(",") if r]:
-                if self.is_nick_in_channel(self._nick, room) or now - tried.get(room.lower(), 0) < 600:
-                    continue
-                tried[room.lower()] = now
-                print(f"[host] joining {room} to invite from it", flush=True)
-                self._raw(f"JOIN {room}")
+        rooms = [r for st in list(self._host.rooms.values()) for r in (st.get("source") or "").split(",") if r]
+        # The shadow rooms too, unless the room refused us (ban / invite-only).
+        rooms += [r for r in sorted(self._shadow) if r.lower() not in getattr(self, "_locked_out", {})]
+        for room in dict.fromkeys(rooms):
+            if self.is_nick_in_channel(self._nick, room) or now - tried.get(room.lower(), 0) < 600:
+                continue
+            tried[room.lower()] = now
+            print(f"[host] joining {room} (invite source / shadow room)", flush=True)
+            self._raw(f"JOIN {room}")
 
     def _paced_invite(self, nick: str, chan: str) -> None:
         """INVITE, 1.5s apart. A batch of 15 sent at once would trip the
@@ -1735,9 +1739,21 @@ class IRCBridge:
         relay there would be a silent outage, the worst failure this bridge has.
         Everywhere else, speak only if we hold ops.
         """
+        if not str(irc_ch).startswith("#"):
+            return True                              # a person, not a room
+        # Owner, 2026-11-29: "make sure the bots are not typing anything in any
+        # other rooms for now". Checked FIRST — before the op test and before
+        # the speak-only-where-op switch — so nothing can skip it.
+        if not (self._is_home_room(irc_ch)
+                or irc_ch.lower() in {(TRUST_CHANNEL or "").lower(), (TRUST_BUS or "").lower()} - {""}):
+            if os.getenv("SPEAK_ANYWHERE", "off").lower() not in ("1", "on", "yes", "true"):
+                if irc_ch.lower() not in self._silent_logged:
+                    self._silent_logged.add(irc_ch.lower())
+                    print(f"[irc_bridge] not posting in {irc_ch} — not one of our rooms.", flush=True)
+                return False
         if not self._speak_only_where_op:
             return True
-        if verb != "PRIVMSG" or not str(irc_ch).startswith("#"):
+        if verb != "PRIVMSG":
             return True
         if self._is_home_room(irc_ch):
             return True
@@ -2134,8 +2150,10 @@ class IRCBridge:
             else:
                 print("[irc_bridge] Shadow rooms: none configured (LUNA_SHADOW_ROOMS empty).",
                       flush=True)
-            for sh in self._shadow:
-                self._raw(f"JOIN {sh}")
+            # Three seconds apart: sent together, all three were dropped by our
+            # own flood shield at every start, so she had never been in them.
+            for i, sh in enumerate(sorted(self._shadow)):
+                threading.Timer(3.0 * (i + 1), lambda sh=sh: self._raw(f"JOIN {sh}")).start()
                 self._last_activity[sh.lower()] = time.time()
             # Phase 2: team up with the other bot on the trust channel. Delayed
             # so it does not fight for pacer budget with the opening JOINs.
@@ -2385,6 +2403,18 @@ class IRCBridge:
                 self._host.on_line(target, nick, message[:300])
             except Exception as e:  # noqa: BLE001 — never kill the reader
                 print(f"[host] on_line: {e}", flush=True)
+            # A shadow room: watch for disrupters, so DarkClaw can keep them
+            # out of ours. She never speaks here; the flag goes over trust.
+            if target.lower() in {r.lower() for r in self._shadow}:
+                try:
+                    why = self._disrupters.check(nick, message)
+                    if why:
+                        host = (self._hosts.get(nick.lower()) or "").split("@")[-1]
+                        print(f"[shadow] flagging {nick} ({host or 'no host'}) — {why} in {target}", flush=True)
+                        self._trust_send("flag", {"n": nick, "h": host, "r": target, "w": why,
+                                                  "t": int(time.time())})
+                except Exception as e:  # noqa: BLE001
+                    print(f"[shadow] check failed: {e}", flush=True)
             self._last_activity[target.lower()] = time.time()
             # Phase 3: per-user memory. Capture from any room this bot is in
             # (the operator is their delegate there, so lines are already in
