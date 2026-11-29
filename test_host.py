@@ -21,6 +21,8 @@ class W:
                         is_ours=lambda n: n.lower() in ("luna1", "upir42", "darkclaw"),
                         me=lambda: "Luna1", dj_in=lambda ch: self.dj,
                         ai=self._ai, log=lambda *_: None, now=lambda: self.t, rnd=lambda: 0.0)
+        # Unless a test says who is here, everyone who spoke is still here.
+        self.h.members = lambda ch: list(dict.fromkeys(e[1] for e in self.h.lines.get(ch.lower(), ())))
 
     def _ai(self, prompt, done):
         self.ai_calls += 1
@@ -175,6 +177,23 @@ w.tick()
 c("arrivals welcomed together by name, never our bots",
   len(w.said) == 1 and "riya and sana" in w.said[0] and "Upir42" not in w.said[0]
   and "gone_already" not in w.said[0], str(w.said))
+
+
+print("\n— never name somebody who has left —")
+w = W(ai_reply="megha, pinto — and prachi28, karaoke night?"); w.h.on("#room")
+w.talk("megha", "x", ago=8 * 60); w.talk("pinto", "y", ago=7 * 60); w.talk("prachi28", "hi", ago=9 * 60)
+w.h.members = lambda ch: ["megha", "pinto"]
+w.tick()
+c("an AI line naming someone who left is replaced", len(w.said) == 1 and "prachi28" not in w.said[0], str(w.said))
+w = W(); w.h.on("#room"); w.talk("prachi28", "x", ago=8 * 60); w.talk("pinto", "y", ago=7 * 60)
+w.h.members = lambda ch: ["pinto", "rahul"]; w.tick()
+c("a lull icebreaker never pairs someone who left", not any("prachi28" in x for x in w.said), str(w.said))
+w = W(); w.h.on("#room"); w.h.members = lambda ch: ["riya", "megha"]; w.h.on_join("#room", "riya")
+pending = []
+w.h.ai = lambda prompt, done: pending.append(done)
+w.tick(); w.h.members = lambda ch: ["megha"]
+for d in pending: d("hey riya! megha, ask her where she is from")
+c("a welcome is dropped if they left while it was being written", not w.said, str(w.said))
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

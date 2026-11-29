@@ -332,7 +332,7 @@ class Host:
         if g and not quiet and t - s["last_greet"] >= GREET_GAP:
             s["greet_for"] = None
             answered = any(e[0] > g[1] and e[1].lower() != g[0].lower() for e in self._human(chan, t - g[1]))
-            if not answered:
+            if not answered and g[0].lower() in self._here(chan):
                 s["last_greet"] = t
                 s["greeted"] += 1
                 self._emit(s, random.choice(GREETINGS).replace("{n}", g[0]))
@@ -340,7 +340,8 @@ class Host:
 
         if not quiet:
             recent = self._human(chan, LULL_WINDOW)
-            people = list(dict.fromkeys(e[1] for e in recent))
+            here = self._here(chan)
+            people = [n for n in dict.fromkeys(e[1] for e in recent) if n.lower() in here]
             s["ice"] = [x for x in s["ice"] if t - x < 60 * MIN]
             ice_ok = t - s["last_ice"] >= ICE_GAP and len(s["ice"]) < ICE_PER_HOUR
             if (len(people) >= 2 and recent and t - recent[-1][0] >= LULL_AFTER and ice_ok):
@@ -375,6 +376,26 @@ class Host:
             self._emit(s, f"!!yt {song}")
             self.log(f"[host] {chan}: asked {dj} for '{song}'")
 
+    def _here(self, chan: str) -> set:
+        return {n.lower() for n in self.members(chan)}
+
+    def _names_absent(self, chan: str, line: str) -> bool:
+        """Does the line name somebody who has LEFT? (prachi28, fifteen minutes gone.)"""
+        here = self._here(chan)
+        known = {e[1].lower() for e in self._human(chan, 60 * MIN)}
+        s = self.rooms.get(chan.lower()) or {}
+        known |= {a[0].lower() for a in s.get("arrivals", [])}
+        words = [w for w in re.split(r"[^a-z0-9_\-\[\]{}^|`]+", str(line).lower()) if w]
+        return any(w in known and w not in here for w in words)
+
+    def _emit_if_here(self, s: dict, names: list, text: str) -> None:
+        """Say it only if everyone it names is still in the room when it is sent."""
+        here = self._here(s["chan"])
+        if not all(n.lower() in here for n in names if n):
+            self.log(f"[host] {s['chan']}: dropped a line — {', '.join(names)} no longer all here")
+            return
+        self._emit(s, text)
+
     def _dont_repeat(self) -> str:
         r = self.say_lines.recent()
         return f"\nDo NOT ask anything like these, already asked: {' | '.join(r)}" if r else ""
@@ -401,16 +422,18 @@ class Host:
         def done(text):
             s["busy"] = False
             line = " ".join(str(text or "").split())
-            ok = line and first in line and (not other or other in line) and len(line) <= 240
+            ok = (line and first in line and (not other or other in line) and len(line) <= 240
+                  and not self._names_absent(s["chan"], line))
             if ok:
                 self.say_lines.note_ai(line)
-            self._emit(s, line if ok else canned)
+            self._emit_if_here(s, names, line if ok else canned)
 
+        names = re.split(r", | and ", who) + ([other] if other else [])
         try:
             self.ai(prompt, done)
         except Exception:                 # noqa: BLE001
             s["busy"] = False
-            self._emit(s, canned)
+            self._emit_if_here(s, names, canned)
 
     def _icebreak(self, s: dict, pair: list, recent: list) -> None:
         t = self.now()
@@ -435,10 +458,11 @@ class Host:
         def done(text):
             s["busy"] = False
             line = " ".join(str(text or "").split())
-            ok = line and a in line and b in line and len(line) <= 220
+            ok = (line and a in line and b in line and len(line) <= 220
+                  and not self._names_absent(s["chan"], line))
             if ok:
                 self.say_lines.note_ai(line)
-            self._emit(s, line if ok else canned)
+            self._emit_if_here(s, [a, b], line if ok else canned)
 
         try:
             self.ai(prompt, done)

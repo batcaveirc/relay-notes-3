@@ -347,8 +347,16 @@ class IRCBridge:
                 r"[~&@%+]", self._prefixes.get(f"{ch.lower()}|{n.lower()}", "") or "")),
             invite=lambda n, ch: self._paced_invite(n, ch),
         )
-        for _r in [x.strip() for x in os.getenv("LUNA_HOST_ROOMS", "").split(",") if x.strip()]:
-            self._host.on(_r)
+        # On from login (owner, 2026-11-29), in her main room. LUNA_HOST_ROOMS
+        # names other rooms, or "off" keeps it off until $$host on.
+        _raw_rooms = os.getenv("LUNA_HOST_ROOMS", "").strip()
+        _start = ([] if _raw_rooms.lower() in ("off", "none", "0", "no")
+                  else [x.strip() for x in _raw_rooms.split(",") if x.strip()]
+                  or [c.strip() for c in config.IRC_CHANNEL.split(",") if c.strip()][:1])
+        for _r in _start:
+            self._host.on(_r, os.getenv("LUNA_HOST_SOURCE", "#allindiachat.com"))
+        if _start:
+            print(f"[host] host mode on at login in {', '.join(_start)}", flush=True)
         # ── Phase 2+3: per-user memory + inter-bot teamwork ────────────────
         # Each bot keeps its own view (both see every #batcave line anyway).
         # Memory of #batcave only; TTL and caps keep RAM bounded.
