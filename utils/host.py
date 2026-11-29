@@ -307,7 +307,9 @@ class Host:
         quiet = self._flowing(chan) or self._ours_within(chan, BOT_QUIET)
 
         # People who just arrived — mostly the ones we invited.
-        s["arrivals"] = [a for a in s["arrivals"] if t - a[1] <= ARRIVAL_WITHIN]
+        # Only people still in the room — never somebody who already left.
+        here = {n.lower() for n in self.members(chan)}
+        s["arrivals"] = [a for a in s["arrivals"] if t - a[1] <= ARRIVAL_WITHIN and a[0].lower() in here]
         if not quiet and s["arrivals"] and t - s["last_greet"] >= GREET_GAP:
             names = list(dict.fromkeys(a[0] for a in s["arrivals"]))[:3]
             s["arrivals"] = []

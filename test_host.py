@@ -169,10 +169,12 @@ c("a silent room with people gets an opener naming two of them",
   len(w.said) == 1 and "megha" in w.said[0] and "pinto" in w.said[0], str(w.said))
 w = W(); w.h.members = lambda ch: ["megha"]; w.h.on("#room"); w.tick()
 c("not with only one person present", not w.said, str(w.said))
-w = W(); w.h.on("#room"); w.h.on_join("#room", "riya"); w.h.on_join("#room", "sana"); w.h.on_join("#room", "Upir42")
+w = W(); w.h.members = lambda ch: ["riya", "sana", "Upir42"]; w.h.on("#room")
+w.h.on_join("#room", "riya"); w.h.on_join("#room", "sana"); w.h.on_join("#room", "Upir42"); w.h.on_join("#room", "gone_already")
 w.tick()
 c("arrivals welcomed together by name, never our bots",
-  len(w.said) == 1 and "riya and sana" in w.said[0] and "Upir42" not in w.said[0], str(w.said))
+  len(w.said) == 1 and "riya and sana" in w.said[0] and "Upir42" not in w.said[0]
+  and "gone_already" not in w.said[0], str(w.said))
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)
