@@ -1496,7 +1496,7 @@ class IRCBridge:
                              pathlib.Path(__file__).parent.parent / "ai_room_state.json")
             p.write_text(_json.dumps({"disabled": sorted(self._ai_disabled_rooms),
                                       "speak": sorted(getattr(self, "_speak_rooms", set())),
-                                      "nsfw": self._nsfw.toggled_rooms()}))
+                                      "nsfw": (self._nsfw.toggled_rooms() if getattr(self, "_nsfw", None) else [])}))
         except Exception as e:            # noqa: BLE001
             print(f"[irc_bridge] AI state save failed: {e}", flush=True)
 
