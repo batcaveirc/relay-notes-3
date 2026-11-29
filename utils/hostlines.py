@@ -32,7 +32,7 @@ class Lines:
     def question(self) -> str:
         fresh = [q for q in QUESTIONS if q not in self.used_q]
         q = self._pick(fresh or QUESTIONS)
-        self.used_q = (self.used_q + [q])[-30:]
+        self.used_q = (self.used_q + [q])[-(len(QUESTIONS) - 1):]   # all used before any repeats
         return q
 
     def _template(self, pool: list[str]) -> str:
