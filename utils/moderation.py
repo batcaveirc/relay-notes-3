@@ -126,6 +126,9 @@ class Moderator:
     def __init__(self, bridge) -> None:
         self.bridge = bridge
         self.enabled = _on(os.getenv("LUNA_MOD", "off"))
+        # Per-room overrides ("$mod on|off #room").
+        self.rooms_on: set = set()
+        self.rooms_off: set = set()
         self._warns: Dict[str, int] = {}
         self._joins: Dict[str, deque] = {}
         self._whitelist = {
@@ -272,7 +275,7 @@ class Moderator:
     # ── checks ─────────────────────────────────────────────────────────────
     def check_message(self, channel: str, nick: str, text: str) -> bool:
         """Returns True if Luna acted (caller should stop processing)."""
-        if not self.enabled or self._exempt(nick, channel):
+        if not self.active(channel) or self._exempt(nick, channel):
             return False
 
         # Standing in: the peer is gone, so the ordinary word filter is hers
@@ -328,6 +331,13 @@ class Moderator:
 
         return False
 
+    def active(self, channel: str) -> bool:
+        """On for this room? A per-room switch beats the global one."""
+        ch = (channel or "").lower()
+        if ch in self.rooms_on:
+            return True
+        return self.enabled and ch not in self.rooms_off
+
     def screen_relay(self, text: str) -> Optional[str]:
         """Should this Discord message be withheld from IRC?
 
@@ -363,7 +373,7 @@ class Moderator:
         """Join/part cycling: rejoining repeatedly to spam the room's join
         messages. The raid guard counts DISTINCT users, so one person doing it
         alone never trips it."""
-        if not self.enabled or self._exempt(nick, channel):
+        if not self.active(channel) or self._exempt(nick, channel):
             return False
         key = f"{channel.lower()}|{nick.lower()}"
         now = time.time()

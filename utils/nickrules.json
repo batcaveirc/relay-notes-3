@@ -689,6 +689,7 @@
  "femMark": "(^|[^a-z0-9])f([^a-z0-9]|$)",
  "underageTeen": "(^|[^a-z0-9])((f|m)[\\s_-]?1[0-7]([^0-9]|$)|1[0-7][\\s_-]?(f|m|yo|yrs?|y)|age[\\s_-]?1[0-7])|[a-z]1[0-7][\\s_-]?(f|m|yo|yrs?)([^a-z]|$)",
  "underageSingle": "(^|[^a-z0-9])((f|m)\\s?[1-9]|[1-9]\\s?(f|m|yo|yrs?|y))([^a-z0-9]|$)",
+ "underageWord": "(female|girl|ladki|gurl|boy|male|ladka|kid|teen)[\\s_-]?1[0-7]([^0-9]|$)",
  "probes": {
   "aditi": {
    "fem": true,

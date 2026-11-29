@@ -324,6 +324,9 @@ def _finalize(text: str, finish: str, limit: int = 420) -> tuple[str, str]:
         return "", "leak"
     if _CODE.search(t):
         return random.choice(_WITTY_DECLINES), "code"
+    # "Ah," / "Well," at the start of every reply is a bot's tic (seen live:
+    # "Ah, the eternal question: to bot, or not to bot?").
+    t = re.sub(r"^(ah+|well|indeed|alas|oh well)[,!.]?\s+", "", t, flags=re.I)
     t = " ".join(t.split())
     if finish == "length":
         cut = _trim_to_sentence(t, len(t))

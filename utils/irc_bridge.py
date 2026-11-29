@@ -395,13 +395,17 @@ class IRCBridge:
         # entered to listen, not to chat, until the owner opts in with $AI on.
         # Persists via ai_room_state.json alongside Luna's other state files.
         self._ai_disabled_rooms: Set[str] = set()
+        # Rooms the OWNER switched on with "$ai on #room" — the only rooms besides
+        # the main one she may post in (owner, 2026-11-29: "#batcave only").
+        self._speak_rooms: Set[str] = set()
         try:
             import json as _json
-            p = pathlib.Path(__file__).parent.parent / "ai_room_state.json"
+            p = pathlib.Path(os.getenv("AI_STATE_PATH") or
+                             pathlib.Path(__file__).parent.parent / "ai_room_state.json")
             if p.exists():
-                self._ai_disabled_rooms = {
-                    str(k).lower() for k in (_json.loads(p.read_text()).get("disabled") or [])
-                }
+                _st = _json.loads(p.read_text())
+                self._ai_disabled_rooms = {str(k).lower() for k in (_st.get("disabled") or [])}
+                self._speak_rooms = {str(k).lower() for k in (_st.get("speak") or [])}
         except Exception:
             pass
         # Speak only where she is an operator. The owner: "make sure my bots dont
@@ -1423,31 +1427,48 @@ class IRCBridge:
             # ask-Luna command (which handles empty prompt itself) rather than
             # hijack it to show toggle status. Owner can type `$ai status`.
             return False
-        if not is_irc_owner(nick, self, irc_ch):
-            return True                              # silent for non-ops
-        ch = irc_ch.lower()
+        from shared_cmds import is_strict_owner
+        if not is_strict_owner(nick):
+            self._notice(nick, "Owner only.")
+            return True
+        # "$ai on #room" works from anywhere (owner, 2026-11-29). Outside the main
+        # room it is also the SPEAK switch.
+        target = parts[2] if len(parts) > 2 and parts[2].startswith("#") else irc_ch
+        ch = target.lower()
+        main = ch == self._main_room()
         if cmd == "aion" or arg == "on":
             self._ai_disabled_rooms.discard(ch)
+            if not main:
+                self._speak_rooms.add(ch)
             self._save_ai_state()
-            self._queue(irc_ch, f"[AI in {irc_ch}: \x02ENABLED\x02]")
+            self._notice(nick, f"AI in {target}: ON" + ("" if main else " — I may now speak there."))
             return True
         if cmd == "aioff" or arg == "off":
             self._ai_disabled_rooms.add(ch)
+            self._speak_rooms.discard(ch)
             self._save_ai_state()
-            self._queue(irc_ch, f"[AI in {irc_ch}: \x02DISABLED\x02]")
+            self._notice(nick, f"AI in {target}: OFF" + ("" if main else " — silent there again."))
             return True
         if arg == "status":
             is_on = ch not in self._ai_disabled_rooms
-            self._notice(nick, f"AI in {irc_ch}: {'ON' if is_on else 'OFF'}. "
-                               f"Toggle with {config.PREFIX}AI on | off.")
+            speaks = main or ch in self._speak_rooms
+            self._notice(nick, f"AI in {target}: {'ON' if is_on else 'OFF'}; "
+                               f"{'I speak there' if speaks else 'silent there'}. "
+                               f"{config.PREFIX}ai on|off [#room]")
             return True
         return False
+
+    def _main_room(self) -> str:
+        """The one room she always speaks in: the first of IRC_CHANNEL."""
+        return ((config.IRC_CHANNEL or "#batcave").split(",")[0].strip() or "#batcave").lower()
 
     def _save_ai_state(self) -> None:
         try:
             import json as _json
-            p = pathlib.Path(__file__).parent.parent / "ai_room_state.json"
-            p.write_text(_json.dumps({"disabled": sorted(self._ai_disabled_rooms)}))
+            p = pathlib.Path(os.getenv("AI_STATE_PATH") or
+                             pathlib.Path(__file__).parent.parent / "ai_room_state.json")
+            p.write_text(_json.dumps({"disabled": sorted(self._ai_disabled_rooms),
+                                      "speak": sorted(getattr(self, "_speak_rooms", set()))}))
         except Exception as e:            # noqa: BLE001
             print(f"[irc_bridge] AI state save failed: {e}", flush=True)
 
@@ -1755,7 +1776,8 @@ class IRCBridge:
         # Owner, 2026-11-29: "make sure the bots are not typing anything in any
         # other rooms for now". Checked FIRST — before the op test and before
         # the speak-only-where-op switch — so nothing can skip it.
-        if not (self._is_home_room(irc_ch)
+        if not (irc_ch.lower() == self._main_room()
+                or irc_ch.lower() in getattr(self, "_speak_rooms", set())
                 or irc_ch.lower() in {(TRUST_CHANNEL or "").lower(), (TRUST_BUS or "").lower()} - {""}):
             if os.getenv("SPEAK_ANYWHERE", "off").lower() not in ("1", "on", "yes", "true"):
                 if irc_ch.lower() not in self._silent_logged:

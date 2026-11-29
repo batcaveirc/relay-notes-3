@@ -195,5 +195,17 @@ w.tick(); w.h.members = lambda ch: ["megha"]
 for d in pending: d("hey riya! megha, ask her where she is from")
 c("a welcome is dropped if they left while it was being written", not w.said, str(w.said))
 
+
+print("\n— minors, and the other bot getting there first —")
+w = W(); w.h.members = lambda ch: ["female14", "riya", "megha"]; w.h.on("#room")
+w.h.on_join("#room", "female14"); w.h.on_join("#room", "riya"); w.tick()
+c("a minor-looking nick is never welcomed or introduced", w.said and not any("female14" in x for x in w.said), str(w.said))
+w = W(); w.h.members = lambda ch: ["riya", "megha", "Upir42"]; w.h.on("#room"); w.h.on_join("#room", "riya")
+pending = []
+w.h.ai = lambda prompt, done: pending.append(done)
+w.tick(); w.t += 5; w.talk("Upir42", "heyy riya!")
+for d in pending: d("hey riya! megha, ask her where she is from")
+c("dropped if the other bot welcomed them while it was being written", not w.said, str(w.said))
+
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

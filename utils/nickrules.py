@@ -26,6 +26,7 @@ FEM_AGE = re.compile(_R["femAge"], re.I)
 FEM_MARK = re.compile(_R["femMark"], re.I)
 UNDERAGE_TEEN = re.compile(_R["underageTeen"], re.I)
 UNDERAGE_SINGLE = re.compile(_R["underageSingle"], re.I)
+UNDERAGE_WORD = re.compile(_R.get("underageWord", r"$^"), re.I)
 
 
 def nick_tokens(nick: str) -> list[str]:
@@ -49,9 +50,15 @@ def looks_feminine(nick: str) -> bool:
     return any(head == h or h in tokens or surnamed(h) for h in HINTS)
 
 
+def is_minor(nick: str) -> bool:
+    """A nick that advertises being under 18 ("f16", "nitika13f", "female14")."""
+    s = str(nick or "")
+    return bool(UNDERAGE_TEEN.search(s) or UNDERAGE_SINGLE.search(s) or UNDERAGE_WORD.search(s))
+
+
 def unwelcome(nick: str) -> bool:
     s = str(nick or "")
-    if UNDERAGE_TEEN.search(s) or UNDERAGE_SINGLE.search(s):
+    if is_minor(s):
         return True
     tok = nick_tokens(s)
     if any(t in SOLICIT for t in tok):

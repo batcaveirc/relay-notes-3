@@ -16,3 +16,4 @@ __pycache__/
 .replit
 replit.nix
 .DS_Store
+ai_room_state.json

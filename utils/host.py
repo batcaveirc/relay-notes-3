@@ -26,7 +26,7 @@ from collections import deque
 from datetime import datetime, timedelta, timezone
 
 from utils.hostlines import Lines
-from utils.nickrules import invitable
+from utils.nickrules import invitable, is_minor
 
 MIN = 60.0
 FLOW_WINDOW = 4 * MIN
@@ -316,7 +316,8 @@ class Host:
         # People who just arrived — mostly the ones we invited.
         # Only people still in the room — never somebody who already left.
         here = {n.lower() for n in self.members(chan)}
-        s["arrivals"] = [a for a in s["arrivals"] if t - a[1] <= ARRIVAL_WITHIN and a[0].lower() in here]
+        s["arrivals"] = [a for a in s["arrivals"] if t - a[1] <= ARRIVAL_WITHIN and a[0].lower() in here
+                         and not is_minor(a[0])]
         if not quiet and s["arrivals"] and t - s["last_greet"] >= GREET_GAP:
             names = list(dict.fromkeys(a[0] for a in s["arrivals"]))[:3]
             s["arrivals"] = []
@@ -327,7 +328,8 @@ class Host:
             # anyone present who is not one of the newcomers.
             new = {n.lower() for n in names}
             spoke = [e[1] for e in reversed(self._human(chan, 30 * MIN))]
-            pool = [n for n in spoke + self.members(chan) if n.lower() not in new and not self.is_ours(n)]
+            pool = [n for n in spoke + self.members(chan) if n.lower() not in new and not self.is_ours(n)
+                    and not is_minor(n)]
             self._welcome(s, who, pool[0] if pool else "", self._human(chan, LULL_WINDOW))
             return
 
@@ -337,7 +339,7 @@ class Host:
         if g and not quiet and t - s["last_greet"] >= GREET_GAP:
             s["greet_for"] = None
             answered = any(e[0] > g[1] and e[1].lower() != g[0].lower() for e in self._human(chan, t - g[1]))
-            if not answered and g[0].lower() in self._here(chan):
+            if not answered and g[0].lower() in self._here(chan) and not is_minor(g[0]):
                 s["last_greet"] = t
                 s["greeted"] += 1
                 self._emit(s, random.choice(GREETINGS).replace("{n}", g[0]))
@@ -346,7 +348,7 @@ class Host:
         if not quiet:
             recent = self._human(chan, LULL_WINDOW)
             here = self._here(chan)
-            people = [n for n in dict.fromkeys(e[1] for e in recent) if n.lower() in here]
+            people = [n for n in dict.fromkeys(e[1] for e in recent) if n.lower() in here and not is_minor(n)]
             s["ice"] = [x for x in s["ice"] if t - x < 60 * MIN]
             ice_ok = t - s["last_ice"] >= ICE_GAP and len(s["ice"]) < ICE_PER_HOUR
             if (len(people) >= 2 and recent and t - recent[-1][0] >= LULL_AFTER and ice_ok):
@@ -354,7 +356,7 @@ class Host:
                 return
             # A SILENT room with people in it: start a conversation between two.
             silent_for = t - recent[-1][0] if recent else float("inf")
-            present = [n for n in self.members(chan) if not self.is_ours(n)
+            present = [n for n in self.members(chan) if not self.is_ours(n) and not is_minor(n)
                        and not re.search(r"serv$|^chanbot$|^cloudbot$", n, re.I)]
             if ice_ok and silent_for >= OPENER_SILENCE and len(present) >= 2:
                 pair = sorted(present, key=lambda _: self.rnd())[:2]
@@ -393,8 +395,13 @@ class Host:
         words = [w for w in re.split(r"[^a-z0-9_\-\[\]{}^|`]+", str(line).lower()) if w]
         return any(w in known and w not in here for w in words)
 
-    def _emit_if_here(self, s: dict, names: list, text: str) -> None:
-        """Say it only if everyone it names is still in the room when it is sent."""
+    def _emit_if_here(self, s: dict, names: list, text: str, since: float = 0.0) -> None:
+        """Say it only if everyone it names is still in the room when it is sent,
+        and the other bot has not spoken since we decided to (double welcomes)."""
+        if since and any(e[0] > since and self.is_ours(e[1]) and e[1].lower() != (self.me() or "").lower()
+                         for e in self.lines.get(s["chan"].lower(), ())):
+            self.log(f"[host] {s['chan']}: dropped a line — another of our bots spoke first")
+            return
         here = self._here(s["chan"])
         if not all(n.lower() in here for n in names if n):
             self.log(f"[host] {s['chan']}: dropped a line — {', '.join(names)} no longer all here")
@@ -420,9 +427,11 @@ class Host:
                   + (f" and get them talking with {other} (name both): a fresh, personal question for "
                      f"the two of them, or a hook from the recent chat." if other
                      else ", and ask them something fresh and personal.")
-                  + " Under 25 words. No explanation." + self._dont_repeat())
+                  + " Under 25 words. No explanation. Only mention things that are IN the recent lines — "
+                    "never invent what anyone said, posted or did." + self._dont_repeat())
         first = re.split(r",| and ", who)[0].strip()
         s["busy"] = True
+        started = self.now()
 
         def done(text):
             s["busy"] = False
@@ -431,7 +440,7 @@ class Host:
                   and not self._names_absent(s["chan"], line))
             if ok:
                 self.say_lines.note_ai(line)
-            self._emit_if_here(s, names, line if ok else canned)
+            self._emit_if_here(s, names, line if ok else canned, started)
 
         names = re.split(r", | and ", who) + ([other] if other else [])
         try:
@@ -457,8 +466,10 @@ class Host:
                   f"Say ONE short, casual line, like a friendly regular would, that gets {a} and {b} "
                   f"talking to EACH OTHER — a fresh, specific question or a playful observation (use "
                   f"something either said if you can). Name both. Under 22 words. No greeting, no "
-                  f"explanation." + self._dont_repeat())
+                  f"explanation. Only mention things that are IN the recent lines — never invent what "
+                  f"anyone said, posted or did." + self._dont_repeat())
         s["busy"] = True
+        started = self.now()
 
         def done(text):
             s["busy"] = False
@@ -467,7 +478,7 @@ class Host:
                   and not self._names_absent(s["chan"], line))
             if ok:
                 self.say_lines.note_ai(line)
-            self._emit_if_here(s, [a, b], line if ok else canned)
+            self._emit_if_here(s, [a, b], line if ok else canned, started)
 
         try:
             self.ai(prompt, done)

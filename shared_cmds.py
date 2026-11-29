@@ -40,6 +40,12 @@ OWNER_IDS = {
 }
 
 
+def is_strict_owner(nick: str) -> bool:
+    """Only the configured owners (LUNA_OWNERS_IRC) — never a channel op.
+    For the switches that decide where the bot may SPEAK (owner, 2026-11-29)."""
+    return (nick or "").lower() in OWNERS_IRC
+
+
 def is_irc_owner(nick: str, bridge=None, channel: str = "") -> bool:
     """Configured owners, or a channel operator.
 
@@ -425,7 +431,18 @@ class SharedCommands:
         mod = getattr(self.bridge, "moderator", None)
         if mod is None:
             return "moderation is not loaded."
-        arg = (args or "").strip().lower()
+        parts = (args or "").strip().lower().split()
+        arg = parts[0] if parts else ""
+        room = parts[1] if len(parts) > 1 and parts[1].startswith("#") else ""
+        if room:
+            # "$mod on|off #room" — one room, from anywhere (owner only).
+            if platform == "irc" and not is_strict_owner(name):
+                return "only the owner can switch moderation for a room."
+            if arg in ("on", "enable"):
+                mod.rooms_off.discard(room); mod.rooms_on.add(room)
+            elif arg in ("off", "disable"):
+                mod.rooms_on.discard(room); mod.rooms_off.add(room)
+            return f"auto-moderation in {room}: {'ON' if mod.active(room) else 'OFF'}."
         if arg in ("on", "enable"):
             mod.enabled = True
             return ("auto-moderation ON — I cover what Dracula misses: "
@@ -434,7 +451,7 @@ class SharedCommands:
         if arg in ("off", "disable"):
             mod.enabled = False
             return "auto-moderation OFF."
-        return f"auto-moderation is {'ON' if mod.enabled else 'OFF'}."
+        return f"auto-moderation is {'ON' if mod.enabled else 'OFF'} everywhere. {config.PREFIX}mod on|off [#room]"
 
     def cmd_say(self, platform, name, args):
         """Cross-post: from IRC -> Discord, from Discord -> IRC."""
