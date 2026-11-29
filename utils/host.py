@@ -235,6 +235,11 @@ class Host:
         s["invited_n"] += len(picked)
         if picked:
             self.log(f"[host] {s['chan']}: invited {', '.join(picked)} from {s['source']}")
+        else:
+            # Never silent: an empty source room looked exactly like a working one.
+            seen = sum(len(self.members(r)) for r in s["source"].split(",") if r)
+            self.log(f"[host] {s['chan']}: nobody eligible to invite from {s['source']} "
+                     f"({seen} people visible there)")
 
     def _song_gap(self) -> float:
         return SONG_GAP_MIN + self.rnd() * (SONG_GAP_MAX - SONG_GAP_MIN)

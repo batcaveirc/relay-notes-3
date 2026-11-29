@@ -1341,6 +1341,20 @@ class IRCBridge:
             self._notice(nick, self._host.status(irc_ch))
         return True
 
+    def _host_join_sources(self) -> None:
+        """Be in every room host mode invites from. Switching on at login never
+        ran the JOIN that $$host on sends, so she sat outside #allindiachat.com
+        and invited nobody for fifteen minutes. One JOIN per room per 10 min."""
+        now = time.time()
+        tried = self.__dict__.setdefault("_host_join_tried", {})
+        for st in list(self._host.rooms.values()):
+            for room in [r for r in (st.get("source") or "").split(",") if r]:
+                if self.is_nick_in_channel(self._nick, room) or now - tried.get(room.lower(), 0) < 600:
+                    continue
+                tried[room.lower()] = now
+                print(f"[host] joining {room} to invite from it", flush=True)
+                self._raw(f"JOIN {room}")
+
     def _paced_invite(self, nick: str, chan: str) -> None:
         """INVITE, 1.5s apart. A batch of 15 sent at once would trip the
         10-lines/sec flood shield in _raw and most of it would be dropped."""
@@ -1947,6 +1961,7 @@ class IRCBridge:
             self._rotation_tick()
             # $$host decides at most once a minute (gated inside Host.tick).
             try:
+                self._host_join_sources()
                 self._host.tick()
             except Exception as e:  # noqa: BLE001
                 print(f"[host] tick: {e}", flush=True)
