@@ -39,7 +39,7 @@ TOPIC_MARK = "🔞"
 TOPIC_NOTICE = (
     f"{TOPIC_MARK} Adult/NSFW room — by staying you confirm you are 18+ and "
     f"consent to adult content. Not for you? You are free to leave. Don't want "
-    f"to be roleplayed at? Type $boundaries. Rules: no harassment, no minors, "
+    f"to be roleplayed at? Type .boundaries. Rules: no harassment, no minors, "
     f"stop when told."
 )
 
@@ -101,7 +101,7 @@ class Nsfw:
         # a restart. Injected so the manager is testable without a socket.
         self._topic_of = topic_of or (lambda ch: "")
         # Rooms the OWNER has declared adult in config (IRC_NSFW_ROOMS). These
-        # are adult WITHOUT anyone running $nsfw on — the owner runs adult rooms
+        # are adult WITHOUT anyone running .nsfw on — the owner runs adult rooms
         # and asked that they "just work" there. The topic is still set to
         # disclose it (the bridge does that on join), so entering is still the
         # agreement; this only removes the per-room toggle for known rooms.
@@ -110,14 +110,14 @@ class Nsfw:
         # agreement — the owner's call for his own adult rooms, and reasonable
         # when the disclosure is unmissable. What remains is the opt-OUT, which
         # is the "stop when someone says no" rule and is NOT negotiable: anyone
-        # can say $boundaries and the bot will not aim anything at them. Per
+        # can say .boundaries and the bot will not aim anything at them. Per
         # session, so it resets clean on reconnect.
         self._opted_out: set[str] = set()
 
     # ── room state, read from the topic ──────────────────────────────────────
     def room_is_adult(self, channel: str) -> bool:
         # Adult if the owner pre-declared it, OR the topic carries the marker
-        # (from $nsfw on). Either way the topic ends up disclosing it.
+        # (from .nsfw on). Either way the topic ends up disclosing it.
         c = _norm(channel)
         if c in self._adult_rooms or (c.startswith("#") and c.lstrip("#") in
                                       {r.lstrip("#") for r in self._adult_rooms}):
@@ -155,7 +155,7 @@ class Nsfw:
         self._opted_out.add(_norm(nick))
 
     def opt_in(self, nick: str):
-        # "$boundaries off" — change your mind and rejoin the fun.
+        # ".boundaries off" — change your mind and rejoin the fun.
         self._opted_out.discard(_norm(nick))
 
     def is_opted_out(self, nick: str) -> bool:
@@ -171,7 +171,7 @@ class Nsfw:
         if not self.room_is_adult(channel):
             return "", "not here — this only works in a room an operator has set to adult mode."
         if self.is_opted_out(sender):
-            return "", "you opted out with $boundaries — $boundaries off to rejoin."
+            return "", "you opted out with .boundaries — .boundaries off to rejoin."
         kind = _norm(kind)
         if kind == "afterdark":
             return random.choice(AFTERDARK), ""
@@ -182,7 +182,7 @@ class Nsfw:
             return "", "at whom? (give a nick)"
         if _norm(target) == _norm(sender):
             return random.choice(bank).format(a=sender, b=sender), ""
-        # The one hard guardrail: someone who said $boundaries is off-limits as a
+        # The one hard guardrail: someone who said .boundaries is off-limits as a
         # target, no matter that the room is adult. "Stop when told" is absolute.
         if self.is_opted_out(target):
             return "", f"{target} has asked not to be involved, so I won't aim that at them."

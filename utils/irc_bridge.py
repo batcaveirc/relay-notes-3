@@ -96,14 +96,14 @@ _PARTNER_SILENT_SEC = max(_TRUST_HB_SEC * 2, 6 * 60)
 # Following the community's rooms. Luna leaves a room herself once it has been
 # quiet this long — but she does NOT rejoin on a timer, because join/part
 # cycling is the exact abuse signature this network kills bots for. Coming back
-# is event-driven: an INVITE, or an op's $follow. Auto-leave is safe; auto-
+# is event-driven: an INVITE, or an op's .follow. Auto-leave is safe; auto-
 # rejoin-on-a-clock is not, and that tension is the owner's own #1 priority
 # ("i dont wanna be banned cause of fast nick changes").
 _FOLLOW_IDLE = max(10, int(os.getenv("FOLLOW_IDLE_MIN", "45"))) * 60
 
 # Dracula keeps the trust list in ChanServ FLAGS on its own channel, and that is
 # the ONLY place it lives. Luna had a separate list in a secret, read once at
-# startup — so "!!trust add hazel" meant nothing to her, and seconds later she
+# startup — so ",trust add hazel" meant nothing to her, and seconds later she
 # kicked hazel out of the room. Two lists for one idea is how that happens; this
 # reads the same one Dracula writes.
 TRUST_CHANNEL = os.getenv("IRC_TRUST_CHANNEL", "#batcave-trust")
@@ -236,7 +236,7 @@ class IRCBridge:
         # ── Channel mappings ─────────────────────────────────────────────────
         # discord_channel_name.lower() → irc_channel  (e.g. "batcave" → "#BatCave")
         # An explicit override of the reply direction, set from Discord with
-        # $to. Kept apart from _d2i so the configured default is never lost and
+        # .to. Kept apart from _d2i so the configured default is never lost and
         # can be returned to.
         self._targets: Dict[str, str] = {}
         self._d2i: Dict[str, str] = {}
@@ -341,8 +341,8 @@ class IRCBridge:
         # is the live tail; the durable record still lives in Discord.
         self._recent: Dict[str, deque] = {}
         self._disrupters = DisrupterWatch()   # shadow-room abusers → ::flag to DarkClaw
-        self._identity = IdentityIndex()      # $find <nick|host>: every nick!user@host seen
-        # $$host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
+        self._identity = IdentityIndex()      # .find <nick|host>: every nick!user@host seen
+        # .host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
         self._host = Host(
             say=lambda ch, text: self._say_mirrored(ch, text),
             is_ours=lambda n: str(n).lower() == (self._nick or "").lower() or self.is_one_of_ours(n),
@@ -356,7 +356,7 @@ class IRCBridge:
             invite=lambda n, ch: self._paced_invite(n, ch),
         )
         # On from login (owner, 2026-11-29), in her main room. LUNA_HOST_ROOMS
-        # names other rooms, or "off" keeps it off until $$host on.
+        # names other rooms, or "off" keeps it off until .host on.
         _raw_rooms = os.getenv("LUNA_HOST_ROOMS", "").strip()
         _start = ([] if _raw_rooms.lower() in ("off", "none", "0", "no")
                   else [x.strip() for x in _raw_rooms.split(",") if x.strip()]
@@ -374,7 +374,7 @@ class IRCBridge:
         self._trust_hb_timer = None
         # Room-following. OFF unless IRC_FOLLOW is set: it changes what rooms the
         # bot sits in, and that should never be a surprise. The follow set is
-        # rooms the OWNER named (config or $follow) — never rooms discovered by
+        # rooms the OWNER named (config or .follow) — never rooms discovered by
         # snooping where people are — and within it Luna manages her own
         # departures when a room goes quiet.
         self._follow_on = os.getenv("IRC_FOLLOW", "").strip().lower() in ("1", "true", "yes", "on")
@@ -396,11 +396,11 @@ class IRCBridge:
         self._last_activity: Dict[str, float] = {}   # irc_ch -> ts of last line seen
         # ── Per-room AI toggle (feature #25) ───────────────────────────────────
         # Set of IRC rooms where AI responses are DISABLED. Home rooms default to
-        # enabled. Non-home rooms (!!join'd) default to disabled — the room was
+        # enabled. Non-home rooms (,join'd) default to disabled — the room was
         # entered to listen, not to chat, until the owner opts in with $AI on.
         # Persists via ai_room_state.json alongside Luna's other state files.
         self._ai_disabled_rooms: Set[str] = set()
-        # Rooms the OWNER switched on with "$ai on #room" — the only rooms besides
+        # Rooms the OWNER switched on with ".ai on #room" — the only rooms besides
         # the main one she may post in (owner, 2026-11-29: "#batcave only").
         self._speak_rooms: Set[str] = set()
         try:
@@ -430,7 +430,7 @@ class IRCBridge:
         from utils.watch import Watch
         self.moderator = Moderator(self)
         # Early warning. Homes are resolved lazily from the bridge map, so it
-        # follows any channel added later with $ircjoin.
+        # follows any channel added later with .ircjoin.
         self.watch = Watch(
             homes=[getattr(config, "IRC_CHANNEL", "")] + [
                 p.split("=", 1)[0].strip()
@@ -452,7 +452,7 @@ class IRCBridge:
         channel to exactly one room, so when several IRC rooms feed one Discord
         channel it keeps only the first. Reading homes from it therefore made
         #batcave look foreign: Luna took the listen-only path there and returned
-        before reaching her own commands, so $help answered in one room and was
+        before reaching her own commands, so .help answered in one room and was
         silent in the other.
         """
         with self._map_lock:
@@ -521,7 +521,7 @@ class IRCBridge:
         Add a Discord↔IRC bridge mapping and JOIN the IRC channel.
         Returns True in both the "newly added" and "already bridged, so this
         was a rejoin request" cases. The owner reported 2026-10-11 that
-        `$ircjoin #room` on a room they'd been kicked from silently did
+        `.ircjoin #room` on a room they'd been kicked from silently did
         nothing — because the mapping was still in place, the old code
         returned False early WITHOUT sending the JOIN, so Luna sat out of
         the room with the Discord side saying "already bridged." Rejoin is
@@ -604,7 +604,7 @@ class IRCBridge:
         """
         Queue a message to the IRC channel mapped to discord_channel.
 
-        An explicit target set with $to wins over the mapping, and a message
+        An explicit target set with .to wins over the mapping, and a message
         beginning with a bridged room name goes there for that line only —
         "#batcave hello" reaches #batcave without changing anything.
         """
@@ -753,7 +753,7 @@ class IRCBridge:
         txt = (text or "").strip()
         if len(txt) < _MEMORY_MIN_LEN:
             return
-        if txt.startswith(("$", "!!", ".")):
+        if txt.startswith((".", ",", "$", "!!")):
             return
         if (txt.startswith("http://") or txt.startswith("https://")) and " " not in txt:
             return
@@ -1221,7 +1221,7 @@ class IRCBridge:
     # Commands whose work lives on the Discord side. Until now these existed
     # only as Discord commands, so from IRC — where the room actually is — they
     # did nothing at all and were listed nowhere. The owner: "i dont see them in
-    # $help did you update it or no".
+    # .help did you update it or no".
     MEMORY_CMDS = ("find", "search", "tell", "memo", "stats", "activity",
                    "quote", "onthisday", "rewind", "backthen", "seen", "mood")
 
@@ -1289,7 +1289,7 @@ class IRCBridge:
             return False
         arg = parts[1].lower() if len(parts) > 1 else ""
         # on/off run a whole session and are operator-only (they make the bot
-        # talk repeatedly); a bare $trivia is one question anyone may ask.
+        # talk repeatedly); a bare .trivia is one question anyone may ask.
         if arg in ("on", "start", "off", "stop"):
             if not is_irc_owner(nick, self, irc_ch):
                 self._notice(nick, "Starting or stopping a trivia session is for operators.")
@@ -1303,7 +1303,7 @@ class IRCBridge:
                 self._trivia_channel = ""
                 self._queue(irc_ch, msg)
             return True
-        # bare $trivia — one question, no session, no leaderboard
+        # bare .trivia — one question, no session, no leaderboard
         if self._trivia.running:
             self._notice(nick, "A trivia session is already running here — just answer.")
             return True
@@ -1314,15 +1314,15 @@ class IRCBridge:
     _AI_TOGGLE_ARGS = {"on", "off", "status"}
 
     def try_host_command(self, irc_ch: str, nick: str, text: str) -> bool:
-        """`$$host on | off | status` — host this room (operators only).
+        """`.host on | off | status` — host this room (operators only).
 
-        Accepted as `host` or `$host` after the prefix, so `$$host` works
+        Accepted as `host` or `.host` after the prefix, so `.host` works
         whether the prefix is `$` or `$$`.
         """
         from shared_cmds import is_irc_owner
         body = text[len(config.PREFIX):].strip() if text.startswith(config.PREFIX) else ""
         parts = body.split()
-        if not parts or parts[0].lower().lstrip("$") != "host" or not irc_ch.startswith("#"):
+        if not parts or parts[0].lower().lstrip("$.") != "host" or not irc_ch.startswith("#"):
             return False
         if not is_irc_owner(nick, self, irc_ch):
             self._notice(nick, "Only operators can switch host mode.")
@@ -1363,8 +1363,8 @@ class IRCBridge:
                                "and stay quiet while the chat flows. "
                                + (f"Inviting 1-2 people every 6-12 min while the room talks, from "
                                   f"{len(rooms)} room(s): {', '.join(rooms)}. "
-                                  if source else "Not inviting — no recruit rooms set; name one: $$host on #room. ")
-                               + "$$host off to stop.")
+                                  if source else "Not inviting — no recruit rooms set; name one: .host on #room. ")
+                               + ".host off to stop.")
             print(f"[host] {nick} turned host mode on in {irc_ch}", flush=True)
         elif sub == "off":
             self._host.off(irc_ch)
@@ -1376,7 +1376,7 @@ class IRCBridge:
 
     def _host_join_sources(self) -> None:
         """Be in every room host mode invites from. Switching on at login never
-        ran the JOIN that $$host on sends, so she sat outside #allindiachat.com
+        ran the JOIN that .host on sends, so she sat outside #allindiachat.com
         and invited nobody for fifteen minutes. One JOIN per room per 10 min."""
         now = time.time()
         tried = self.__dict__.setdefault("_host_join_tried", {})
@@ -1426,9 +1426,9 @@ class IRCBridge:
     def try_ai_toggle_command(self, irc_ch: str, nick: str, text: str) -> bool:
         """`$AI on | off | status` — per-room AI toggle (feature #25).
 
-        Only intercepts `$ai on`, `$ai off`, `$ai status` (and `$aion`/`$aioff`
-        shortcuts). Any OTHER second word — `$ai hello` etc — falls through so
-        the existing `$ai <prompt>` ask-Luna command still works. Operators
+        Only intercepts `.ai on`, `.ai off`, `.ai status` (and `.aion`/`.aioff`
+        shortcuts). Any OTHER second word — `.ai hello` etc — falls through so
+        the existing `.ai <prompt>` ask-Luna command still works. Operators
         only for the toggle itself.
         """
         from shared_cmds import is_irc_owner
@@ -1440,23 +1440,23 @@ class IRCBridge:
             return False
         cmd = parts[0].lower()
         arg = parts[1].lower() if len(parts) > 1 else ""
-        # Shortcuts: $aion / $aioff always toggle. $ai <arg> only intercepts
-        # when the arg is on/off/status — otherwise the existing $ai <prompt>
+        # Shortcuts: .aion / .aioff always toggle. .ai <arg> only intercepts
+        # when the arg is on/off/status — otherwise the existing .ai <prompt>
         # ask-Luna command takes it.
         if cmd not in ("ai", "aion", "aioff"):
             return False
         if cmd == "ai" and arg not in self._AI_TOGGLE_ARGS and arg != "":
-            return False  # not a toggle; let $ai <prompt> handle it
+            return False  # not a toggle; let .ai <prompt> handle it
         if cmd == "ai" and not arg:
-            # Bare `$ai` with no args is ambiguous. Keep it as the existing
+            # Bare `.ai` with no args is ambiguous. Keep it as the existing
             # ask-Luna command (which handles empty prompt itself) rather than
-            # hijack it to show toggle status. Owner can type `$ai status`.
+            # hijack it to show toggle status. Owner can type `.ai status`.
             return False
         from shared_cmds import is_strict_owner
         if not is_strict_owner(nick):
             self._notice(nick, "Owner only.")
             return True
-        # "$ai on #room" works from anywhere (owner, 2026-11-29). Outside the main
+        # ".ai on #room" works from anywhere (owner, 2026-11-29). Outside the main
         # room it is also the SPEAK switch.
         target = parts[2] if len(parts) > 2 and parts[2].startswith("#") else irc_ch
         ch = target.lower()
@@ -1508,7 +1508,7 @@ class IRCBridge:
         cmd = parts[0].lower()
         arg = parts[1].lower() if len(parts) > 1 else ""
 
-        # $nsfw on|off — operators only, and it changes the room's topic, so it
+        # .nsfw on|off — operators only, and it changes the room's topic, so it
         # is the most gated of the lot.
         if cmd == "nsfw":
             if not is_irc_owner(nick, self, irc_ch):
@@ -1527,7 +1527,7 @@ class IRCBridge:
             if arg == "on":
                 self._raw(f"TOPIC {irc_ch} :{self._nsfw.topic_with_notice(cur)}")
                 self._notice(nick, "Adult mode on — the topic now says so, so everyone "
-                                   "entering is told. Users opt in with $age18 yes / $consent on.")
+                                   "entering is told. Users opt in with .age18 yes / .consent on.")
             else:
                 self._raw(f"TOPIC {irc_ch} :{self._nsfw.topic_without_notice(cur)}")
                 self._notice(nick, "Adult mode off — disclosure removed from the topic.")
@@ -1541,7 +1541,7 @@ class IRCBridge:
                 self._notice(nick, "Welcome back — you can be involved again.")
             else:
                 self._nsfw.opt_out(nick)
-                self._notice(nick, "Done — I won't involve you. $boundaries off to change your mind.")
+                self._notice(nick, "Done — I won't involve you. .boundaries off to change your mind.")
             return True
 
         # An action line. The gate lives in nsfw.line(); we only route.
@@ -1558,10 +1558,10 @@ class IRCBridge:
     FOLLOW_CMDS = ("follow", "unfollow", "following", "part", "leave")
 
     def try_follow_command(self, irc_ch: str, nick: str, text: str) -> bool:
-        """$follow / $unfollow / $following — steer which rooms Luna sits in.
+        """.follow / .unfollow / .following — steer which rooms Luna sits in.
 
         Operators only. Making a bot join arbitrary rooms is a way to point it
-        wherever you like, so this is gated the same way $mod is, and it acts
+        wherever you like, so this is gated the same way .mod is, and it acts
         only on rooms the caller names — never on rooms it went looking for.
         """
         from shared_cmds import is_irc_owner
@@ -1571,7 +1571,7 @@ class IRCBridge:
             return False
         cmd = parts[0].lower()
         if not is_irc_owner(nick, self, irc_ch):
-            return True                              # silently ignore non-ops, as $mod does
+            return True                              # silently ignore non-ops, as .mod does
         if cmd == "following":
             rooms = ", ".join(sorted(self._follow)) or "(none)"
             state = "on" if self._follow_on else "off (IRC_FOLLOW is not set)"
@@ -1585,7 +1585,7 @@ class IRCBridge:
         r = room if room.startswith("#") else f"#{room}"
         # Leaving (unfollow/part/leave) always works — no need for follow-mode —
         # because "get her out of this room" should never depend on a feature
-        # flag. Only JOINING via $follow needs follow-mode on.
+        # flag. Only JOINING via .follow needs follow-mode on.
         if cmd in ("unfollow", "part", "leave"):
             if self.follow_remove(room):
                 self._notice(nick, f"Left {r}.")
@@ -1637,7 +1637,7 @@ class IRCBridge:
         if cmd in ("find", "search") and len(args.split()) == 1:
             from shared_cmds import is_irc_owner
             if is_irc_owner(nick, self, irc_ch):
-                # Owner, 2026-11-29: "$find username/ip". Operators get who it is —
+                # Owner, 2026-11-29: ".find username/ip". Operators get who it is —
                 # hosts, other nicks, renames — from her own index across every room
                 # and from the Discord join/leave log; if that knows nothing, the
                 # ordinary text search runs as before.
@@ -1784,9 +1784,9 @@ class IRCBridge:
 
     def _deliver_command_reply(self, cmd: str, nick: str, target: str, reply: str) -> None:
         """A fun/social command's answer goes to the ROOM so everyone sees it
-        ("$hug nora"); everything else is a private NOTICE to the asker (a help
+        (".hug nora"); everything else is a private NOTICE to the asker (a help
         listing is for them alone). The bug the owner hit was that ALL replies
-        went out as notices, so only the person who typed $hug ever saw it."""
+        went out as notices, so only the person who typed .hug ever saw it."""
         from shared_cmds import SharedCommands
         public = cmd in getattr(SharedCommands, "PUBLIC_CMDS", set())
         if public and str(target).startswith("#"):
@@ -2044,7 +2044,7 @@ class IRCBridge:
             # runs only while the link is alive, so a dead connection cannot
             # keep renaming into the void.
             self._rotation_tick()
-            # $$host decides at most once a minute (gated inside Host.tick).
+            # .host decides at most once a minute (gated inside Host.tick).
             try:
                 self._host_join_sources()
                 self._host.tick()
@@ -2116,6 +2116,12 @@ class IRCBridge:
                     self._identity.record(idm.group(1), idm.group(2), idm.group(4))
         except Exception as e:  # noqa: BLE001 — never kill the reader
             print(f"[identity] {e}", flush=True)
+        # Learn the host from a JOIN too, not just from talk: she only knew the
+        # hosts of people who had spoken, so DarkClaw joining under a fresh nick
+        # (Sanguine14) was welcomed as a newcomer (2026-11-29).
+        hm = re.match(r"^:([^!\s]+)!(\S+)\s+JOIN\b", line)
+        if hm and isinstance(getattr(self, "_hosts", None), dict):
+            self._hosts[hm.group(1).lower()] = hm.group(2)
 
         # PING keepalive
         if line.startswith("PING"):
@@ -2156,7 +2162,7 @@ class IRCBridge:
         # were guessing at every one of them: a hardcoded 30 for the nick
         # length, a hardcoded 400 for how much text fits in a line. Guessing
         # low wastes room; guessing high gets the line SILENTLY truncated,
-        # which is how $help lost its tail for weeks. Ask, do not assume.
+        # which is how .help lost its tail for weeks. Ask, do not assume.
         if num == "005":
             for tok in line.split()[3:]:
                 if tok.startswith(":"):
@@ -2248,7 +2254,7 @@ class IRCBridge:
             # taking turns rewriting the room. It also raced the 332 topic
             # reply: if it had not arrived within 6s, `cur` was empty and the
             # human topic was replaced outright. The notice is now written only
-            # when the owner runs $nsfw on.
+            # when the owner runs .nsfw on.
             self._connected = True
             print(f"[irc_bridge] Connected and joined IRC channels.")
             return
@@ -2585,7 +2591,7 @@ class IRCBridge:
                 except Exception as e:  # noqa: BLE001
                     print(f"[irc_bridge] moderation error: {e}")
 
-                # "$ai <question>" — and plain "Luna, ..." because nobody in a
+                # ".ai <question>" — and plain "Luna, ..." because nobody in a
                 # chatroom types a command to talk to someone.
                 low = message.lower()
                 me = self._nick.lower()
@@ -2605,7 +2611,7 @@ class IRCBridge:
                     if self.ask_luna(target, nick, message, note=_AWAY_NOTE):
                         return
 
-                # Luna's own commands ($ping, $roll, $weather …). Runs before
+                # Luna's own commands (.ping, .roll, .weather …). Runs before
                 # the bridge-mapping check so they work in any channel she is
                 # in, not only a bridged one.
                 if message.startswith(config.PREFIX):
@@ -2613,7 +2619,7 @@ class IRCBridge:
                     # from this thread: they read Discord history, the call is
                     # async, and blocking the IRC reader for it would stall the
                     # relay for everyone in the room. They go to Discord's loop
-                    # and the answer arrives through the queue, exactly as $ai
+                    # and the answer arrives through the queue, exactly as .ai
                     # already does.
                     if self.try_trivia_command(target, nick, message):
                         return
@@ -2872,7 +2878,7 @@ class IRCBridge:
         asyncio.run_coroutine_threadsafe(self._joinlog_post(chunks), self.loop)
 
     def _joinlog_channel(self):
-        """The Discord channel the join/leave log goes to (and $find reads)."""
+        """The Discord channel the join/leave log goes to (and .find reads)."""
         want = (os.getenv("LUNA_JOINLOG_CHANNEL", "") or "").strip()
         ch = self._get_bridge_channel(want) if want else None
         if ch is None and not want and self.bot:
@@ -3025,7 +3031,7 @@ class IRCBridge:
         if n in self._trusted:
             return True
         # Entries can be hostmasks rather than names — "*!*@hazel.sees.u.peek"
-        # is what !!protect writes — so a regular who changes nick is still
+        # is what ,protect writes — so a regular who changes nick is still
         # covered.
         host = (self._hosts.get(n) or "")
         if host:
@@ -3277,6 +3283,45 @@ class IRCBridge:
     _FLOOD_WINDOW_SEC = 1.0
     _FLOOD_EXEMPT = ("PING", "PONG", "QUIT")
 
+    _HOLD_MAX = 300
+
+    def _hold(self, msg: str) -> None:
+        """Queue a line the shield could not send yet; drain it shortly."""
+        lock = self.__dict__.setdefault("_hold_lock", threading.Lock())
+        with lock:
+            q = self.__dict__.setdefault("_held", deque())
+            urgent = bool(re.match(r"^(PRIVMSG (NickServ|ChanServ) |NICK |JOIN |PASS |USER |CAP )", msg, re.I))
+            if len(q) >= self._HOLD_MAX:
+                if not urgent:
+                    if not getattr(self, "_hold_full_logged", False):
+                        self._hold_full_logged = True
+                        print(f"[irc_bridge] ★ send backlog full ({self._HOLD_MAX}) — dropping ordinary lines "
+                              f"until it drains: {msg[:60]}", flush=True)
+                    return
+                q.pop()                              # make room for a login, drop the newest ordinary line
+            if urgent:
+                q.appendleft(msg)
+            else:
+                q.append(msg)
+            if not getattr(self, "_hold_timer_on", False):
+                self._hold_timer_on = True
+                threading.Timer(1.0 / self._FLOOD_LIMIT, self._drain_held).start()
+
+    def _drain_held(self) -> None:
+        lock = self.__dict__.setdefault("_hold_lock", threading.Lock())
+        with lock:
+            q = self.__dict__.setdefault("_held", deque())
+            msg = q.popleft() if q else None
+            self._hold_timer_on = False
+            if not q:
+                self._hold_full_logged = False
+        if msg is not None:
+            self._raw(msg)                           # goes back through the cap
+            with lock:
+                if self._held and not self._hold_timer_on:
+                    self._hold_timer_on = True
+                    threading.Timer(1.0 / self._FLOOD_LIMIT, self._drain_held).start()
+
     def _raw(self, msg: str):
         if not self._sock:
             return
@@ -3296,10 +3341,12 @@ class IRCBridge:
                 while recent and recent[0] < cutoff:
                     recent.pop(0)
                 if len(recent) >= self._FLOOD_LIMIT:
-                    # One warning per shed, so a surge is visible in logs but
-                    # does not become its own flood of warnings.
-                    print(f"[irc_bridge] ★ FLOOD SHIELD dropped: {msg[:60]}... "
-                          f"(cap {self._FLOOD_LIMIT}/{self._FLOOD_WINDOW_SEC}s)")
+                    # Over the cap: HOLD the line and send it a moment later,
+                    # never drop it. Dropping is how her NickServ IDENTIFY was
+                    # lost at every start (2026-11-29) — never logged in, so
+                    # ChanServ never gave her ops. Logins and ChanServ go to the
+                    # front of the wait; the rate still never exceeds the cap.
+                    self._hold(msg)
                     return
                 recent.append(now)
             self._sock.sendall(f"{msg}\r\n".encode("utf-8"))

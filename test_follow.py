@@ -97,14 +97,14 @@ print("\n— op-gated, and only acts on rooms you name —")
 b = bridge(follow=())
 b.is_trusted = lambda n: False
 b.is_one_of_ours = lambda n: False
-handled = b.try_follow_command("#batcave", "randomguy", "$follow #anything")
+handled = b.try_follow_command("#batcave", "randomguy", ".follow #anything")
 c("a non-op is refused (silently, handled)", handled and not any("JOIN" in x for x in b.sent),
   f"{b.sent}")
 b = bridge(follow=())
 b._ops = {"vikram"}
-b.try_follow_command("#batcave", "vikram", "$follow #hangout")
+b.try_follow_command("#batcave", "vikram", ".follow #hangout")
 c("an op can add a room", "#hangout" in b._follow and any("JOIN #hangout" in x for x in b.sent))
-b.try_follow_command("#batcave", "vikram", "$unfollow #hangout")
+b.try_follow_command("#batcave", "vikram", ".unfollow #hangout")
 c("and remove it", "#hangout" not in b._follow and any("PART #hangout" in x for x in b.sent))
 
 print("\n— off by default means nothing happens —")

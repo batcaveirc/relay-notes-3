@@ -31,8 +31,8 @@ c("and shown in the bridged Discord channel, labelled with her nick, without IRC
   posted and posted[0][0] == "batcave" and "`Luna1`: " in posted[0][1] and " riya, " in posted[0][1]
   and "\x03" not in posted[0][1] and "\x02" not in posted[0][1], repr(posted))
 b._send_q.clear(); posted.clear()
-b._say_mirrored("#batcave", "!!yt Perfect Ed Sheeran")
-c("a command goes out exactly as typed", [t for _, t, _v in b._send_q] == ["!!yt Perfect Ed Sheeran"], repr(b._send_q))
+b._say_mirrored("#batcave", ",yt Perfect Ed Sheeran")
+c("a command goes out exactly as typed", [t for _, t, _v in b._send_q] == [",yt Perfect Ed Sheeran"], repr(b._send_q))
 posted.clear(); b._say_mirrored("#notbridged", "x")
 c("a room with no Discord channel is not mirrored", not posted, str(posted))
 posted.clear(); b._queue("#batcave", "<someone on discord> hello")

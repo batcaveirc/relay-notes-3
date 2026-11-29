@@ -8,13 +8,13 @@ alive at a time.
 
 Rooms: she joins `#🅱🅰🆃🅲🅰🆅🅴` and `#batcave` as `Luna1`, but **only the
 emoji room is relayed**. `#batcave` is joined and moderated with nothing
-crossing to Discord — run `$ircjoin #batcave` on the Discord side to start
+crossing to Discord — run `.ircjoin #batcave` on the Discord side to start
 relaying it too. Being present and being republished elsewhere are separate
 decisions, and the second one should always be deliberate.
 
 ## Auto-moderation
 
-`$mod on|off` (owner only, **off by default**). Dracula is the primary
+`.mod on|off` (owner only, **off by default**). Dracula is the primary
 moderator in both rooms and already handles profanity, flood, caps, repeats,
 raids and bad nicks. Luna deliberately does **not** repeat any of that — two
 bots kicking one person for one line is worse than either doing it alone. She
@@ -57,12 +57,12 @@ Luna's prefix is **`$`** everywhere — Discord and IRC. `!` belongs to the
 Vampire bot and `!!` to Dracula, so a shared prefix would mean two bots racing
 the same line.
 
-**`$help`** in the IRC channel explains the relay and lists the commands;
-`$help all` prints the full set.
+**`.help`** in the IRC channel explains the relay and lists the commands;
+`.help all` prints the full set.
 
-In Discord: `$ircjoin #channel` maps the current Discord channel to an IRC
-channel, `$ircpart` unmaps it, `$ircbridges` lists the mappings,
-`$ircinfo` / `$ircping` report status. `$ai <question>` asks Luna something.
+In Discord: `.ircjoin #channel` maps the current Discord channel to an IRC
+channel, `.ircpart` unmaps it, `.ircbridges` lists the mappings,
+`.ircinfo` / `.ircping` report status. `.ai <question>` asks Luna something.
 
 ## Tests
 

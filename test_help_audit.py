@@ -7,7 +7,7 @@ and then discarded by a branch above it.
 
 It also caught a subtler one — this project has TWO help implementations, an
 embed in luna.py for Discord and cmd_help in shared_cmds.py for IRC. Updating
-one and assuming both is exactly how $to came to be missing from the Discord
+one and assuming both is exactly how .to came to be missing from the Discord
 help while being documented on IRC.
 
     python3 test_help_audit.py
@@ -48,7 +48,7 @@ def advertised_irc():
 def primaries_and_aliases():
     """Command names split into the real name and the extra names for it.
 
-    An alias does not need its own help entry — $warns is $warnings — but a
+    An alias does not need its own help entry — .warns is .warnings — but a
     PRIMARY that nothing advertises is a command nobody can discover.
     """
     prim, alias = set(), set()
@@ -66,8 +66,8 @@ def primaries_and_aliases():
 def irc_commands():
     """Everything an IRC user can actually reach.
 
-    Not just the cmd_ functions any more. The memory commands ($find, $quote,
-    $onthisday, $tell, $stats) are answered by the bridge, which hands them to
+    Not just the cmd_ functions any more. The memory commands (.find, .quote,
+    .onthisday, .tell, .stats) are answered by the bridge, which hands them to
     Discord's loop and queues the reply back — so they are reachable from IRC
     without being cmd_ functions, and DISCORD_ONLY must not claim otherwise.
     """
@@ -79,9 +79,12 @@ def irc_commands():
         if block:
             names |= set(re.findall(r'"(\w+)"', block.group(1)))
     # And the third path: a couple are matched straight out of the line handler
-    # rather than going through either dispatcher — $ai is one. Missing this made
+    # rather than going through either dispatcher — .ai is one. Missing this made
     # the reachability check below fail on a command that works perfectly well.
     names |= set(re.findall(r'startswith\(f"\{config\.PREFIX\}(\w+)', bridge))
+    # And .host, matched by name in try_host_command. It was invisible to this
+    # audit while help spelled it "{p}$host" (2026-11-29, prefix became ".").
+    names |= set(re.findall(r'lstrip\("[^"]*"\) != "(\w+)"', bridge))
     return names
 
 
@@ -97,20 +100,20 @@ HIDDEN = {
     'about':     'a vanity blurb, not something anyone needs told about',
     'batstatus': 'operational internals, and now mod-only',
     's':         'the shared group prefix, reached through its subcommands',
-    'unfollow':  'variant of $part, which is advertised',
-    'leave':     'variant of $part, which is advertised',
-    'following': 'the status read-out for $follow',
-    'follow':    'feature is off (IRC_FOLLOW=0); $part is the kept half',
+    'unfollow':  'variant of .part, which is advertised',
+    'leave':     'variant of .part, which is advertised',
+    'following': 'the status read-out for .follow',
+    'follow':    'feature is off (IRC_FOLLOW=0); .part is the kept half',
     # Owner-only probes (2026-10-11): post a line into Discord as Luna, or via
     # a webhook, to test whether another Discord bot answers bot messages.
     # Diagnostic tools for the owner, not features for the room.
     'dcecho':    'owner-only bot-proxy probe',
     'dcechowh':  'owner-only bot-proxy probe (webhook variant)',
-    # Action verbs — all listed together in the fun line as 'hug|pat|slap|bite|poke|highfive|cheer <nick>'; $hug is the one the
+    # Action verbs — all listed together in the fun line as 'hug|pat|slap|bite|poke|highfive|cheer <nick>'; .hug is the one the
     # {p}-regex catches, the siblings are the same family.
-    'pat': 'action verb, shown with $hug', 'slap': 'action verb, shown with $hug',
-    'bite': 'action verb, shown with $hug', 'poke': 'action verb, shown with $hug',
-    'highfive': 'action verb, shown with $hug', 'cheer': 'action verb, shown with $hug',
+    'pat': 'action verb, shown with .hug', 'slap': 'action verb, shown with .hug',
+    'bite': 'action verb, shown with .hug', 'poke': 'action verb, shown with .hug',
+    'highfive': 'action verb, shown with .hug', 'cheer': 'action verb, shown with .hug',
 }
 
 
@@ -147,7 +150,7 @@ def main():
     # help, the second bridged room is unreachable and nobody knows why.
     for label, adv in paths:
         ok = 'to' in adv
-        print(f"  [{'PASS' if ok else 'FAIL'}] {label} tells people about $to")
+        print(f"  [{'PASS' if ok else 'FAIL'}] {label} tells people about .to")
         fails += 0 if ok else 1
 
     # Added, then absent from every help listing for weeks.
@@ -164,7 +167,7 @@ def main():
     #
     # Everything above asks "does what we advertise exist?". Nothing asked
     # "do we advertise what exists?", and that is the half the room actually
-    # complained about — twice. $find, $tell, $stats and $mood shipped and
+    # complained about — twice. .find, .tell, .stats and .mood shipped and
     # appeared in no help listing an IRC user could read, so as far as the room
     # was concerned they were not there.
     prim, alias = primaries_and_aliases()
@@ -185,7 +188,7 @@ def main():
     fails += 0 if ok else 1
 
     # DISCORD_ONLY decides whether IRC says "that lives on Discord" or the flatly
-    # untrue "I do not know $find". It was hand-written and 35 commands had
+    # untrue "I do not know .find". It was hand-written and 35 commands had
     # drifted out of it. It is a fallback now — elsewhere_on_discord() asks the
     # live bot first — but a fallback that lies is still worth failing over.
     should_be = (prim | alias) - irc
@@ -197,7 +200,7 @@ def main():
 
     # The check that would have caught me. Everything above asks whether an
     # advertised command EXISTS somewhere; nothing asked whether a command
-    # advertised to IRC can be run FROM IRC. I had just listed $seen and $mood
+    # advertised to IRC can be run FROM IRC. I had just listed .seen and .mood
     # in the IRC memory help while both were Discord-only — advertised and dead,
     # the exact failure this project keeps shipping, committed while fixing it.
     unreachable = sorted(irc_reachable_help() - irc_commands())
@@ -209,7 +212,7 @@ def main():
     # ── per-surface parity, not "advertised somewhere" ──────────────────
     #
     # Everything above is satisfied by a command appearing on EITHER surface.
-    # That is exactly how the adult family hid: $help nsfw listed eight of them
+    # That is exactly how the adult family hid: .help nsfw listed eight of them
     # on IRC while the Discord embed mentioned none, so a Discord user could not
     # discover a feature the same bot advertises on the other surface. Two help
     # paths for one bot have to describe the same bot.
@@ -223,11 +226,11 @@ def main():
               f"{'' if ok else ' — missing ' + ', '.join(missing)}")
         fails += 0 if ok else 1
 
-    # $trivia is advertised with the fun commands on IRC and was absent from the
+    # .trivia is advertised with the fun commands on IRC and was absent from the
     # Discord embed, which is the same fault in miniature.
     for label, adv in paths:
         ok = 'trivia' in adv
-        print(f"  [{'PASS' if ok else 'FAIL'}] {label} mentions $trivia")
+        print(f"  [{'PASS' if ok else 'FAIL'}] {label} mentions .trivia")
         fails += 0 if ok else 1
 
     # ── every subtopic actually answers ──────────────────────────────────
@@ -235,7 +238,7 @@ def main():
     # Everything above is a text audit: it reads help and checks the names. It
     # cannot see a subtopic that raises, returns nothing, or silently falls
     # through — and "the page you asked for is the page you get" is the whole
-    # reason help is split up. $help mod returned silence for weeks after the
+    # reason help is split up. .help mod returned silence for weeks after the
     # prefix moved, and a static check would have called that documented.
     sys.path.insert(0, '.')
     import config as _cfg
@@ -255,12 +258,12 @@ def main():
     silent = [s or "(default)" for s, v in said.items()
               if not v.strip() or v.startswith("[raised]")]
     ok = not silent
-    print(f"  [{'PASS' if ok else 'FAIL'}] every $help subtopic answers"
+    print(f"  [{'PASS' if ok else 'FAIL'}] every .help subtopic answers"
           f"{'' if ok else ' — silent or broken: ' + ', '.join(silent)}")
     fails += 0 if ok else 1
 
     # The subtopics are useless if the page people actually see does not name
-    # them. $help nsfw existed for weeks while the default page never mentioned
+    # them. .help nsfw existed for weeks while the default page never mentioned
     # it, which is indistinguishable from not having it.
     default = said.get("", "")
     unnamed = [s for s in ("fun", "memory", "nsfw", "bridge")

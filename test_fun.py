@@ -38,8 +38,8 @@ print("\n— the shared-command wrappers work on IRC and Discord —")
 sc = shared_cmds.SharedCommands.get(bot=None, bridge=None)
 c("$8ball needs a question", "question" in sc.cmd_8ball("irc", "x", "").lower())
 c("$8ball answers when asked", "🎱" in sc.cmd_8ball("irc", "x", "will it?"))
-c("$hug <nick> works", "aishwarya" in sc.cmd_hug("irc", "vikram", "aishwarya"))
-c("$dadjoke works on discord too", bool(sc.cmd_dadjoke("discord", "x", "")))
+c(".hug <nick> works", "aishwarya" in sc.cmd_hug("irc", "vikram", "aishwarya"))
+c(".dadjoke works on discord too", bool(sc.cmd_dadjoke("discord", "x", "")))
 # these are the ones the owner explicitly did NOT want — make sure they were
 # not added by reflex.
 for unwanted in ("big", "tiny", "emojify", "zalgo", "ascii", "rps", "roulette"):
@@ -49,7 +49,7 @@ for unwanted in ("big", "tiny", "emojify", "zalgo", "ascii", "rps", "roulette"):
 
 
 # ── the visibility fix: fun replies go to the ROOM, not a private notice ────
-print("\n— $hug and friends are seen by the room, not just the sender —")
+print("\n— .hug and friends are seen by the room, not just the sender —")
 import types
 from utils.irc_bridge import IRCBridge
 
@@ -62,7 +62,7 @@ def _b():
 
 b = _b()
 b._deliver_command_reply("hug", "vikram", "#batcave", "vikram hugs nora")
-c("$hug posts to the channel (everyone sees it)",
+c(".hug posts to the channel (everyone sees it)",
   b.to_room and b.to_room[0][0] == "#batcave" and not b.to_nick,
   f"room={b.to_room} nick={b.to_nick} — the bug was this going to nick only")
 
@@ -72,7 +72,7 @@ c("$8ball is public too", bool(b.to_room) and not b.to_nick)
 
 b = _b()
 b._deliver_command_reply("help", "vikram", "#batcave", "help text")
-c("$help stays a private notice", bool(b.to_nick) and not b.to_room,
+c(".help stays a private notice", bool(b.to_nick) and not b.to_room,
   "a help listing is for the asker, not the room")
 
 b = _b()

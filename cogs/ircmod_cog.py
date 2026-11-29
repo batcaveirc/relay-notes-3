@@ -1,7 +1,7 @@
 """
 IRC moderation from Discord.
 
-`$irckick` and `$ircban` were advertised in Luna's help for months and never
+`.irckick` and `.ircban` were advertised in Luna's help for months and never
 existed — the bridge had kick_irc()/ban_irc() the whole time and no command was
 ever wired to them. This module is that wiring, plus the mode controls the room
 actually needs day to day.
@@ -9,7 +9,7 @@ actually needs day to day.
 Two design decisions worth keeping:
 
 **The target room is the room you are standing in.** Every command resolves the
-IRC channel from the Discord channel it was typed in, so `$op bob` in the
+IRC channel from the Discord channel it was typed in, so `.op bob` in the
 #batcave Discord channel acts on #batcave, and the same words in the emoji
 channel act on the emoji room. The old bridge helpers defaulted to Luna's
 primary room no matter where you typed — which meant a moderator in the
@@ -60,7 +60,7 @@ class IrcModCog(commands.Cog, name="IRC Moderation"):
         if not bridge.is_connected():
             return None, f"Not connected to IRC. Try `{config.PREFIX}ircreconnect`."
         name = getattr(ctx.channel, "name", "") or ""
-        # Honour an explicit $to target: moderating from Discord must act on
+        # Honour an explicit .to target: moderating from Discord must act on
         # the room you are actually talking to, not the one the config happened
         # to register first.
         irc_ch = (bridge.get_reply_target(name) if hasattr(bridge, "get_reply_target")
@@ -181,7 +181,7 @@ class IrcModCog(commands.Cog, name="IRC Moderation"):
     @commands.command(name="ircunban")
     @mod_only()
     async def irc_unban(self, ctx: commands.Context, mask: str):
-        """Lift a ban. Takes the mask exactly as $ircbans lists it."""
+        """Lift a ban. Takes the mask exactly as .ircbans lists it."""
         irc_ch, err = self._resolve(ctx)
         if err:
             await ctx.send(f"❌ {err}")
@@ -242,7 +242,7 @@ class IrcModCog(commands.Cog, name="IRC Moderation"):
     @commands.command(name="unmute")
     @mod_only()
     async def unmute(self, ctx: commands.Context, mask: str):
-        """Undo a quiet. Takes the mask $mute printed."""
+        """Undo a quiet. Takes the mask .mute printed."""
         irc_ch, err = self._resolve(ctx)
         if err:
             await ctx.send(f"❌ {err}")

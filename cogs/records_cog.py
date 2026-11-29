@@ -13,18 +13,18 @@ Luna is the half of the pair that can remember, because Discord keeps what it is
 told. So this is the Vampire-era moderation that Dracula never got, put where it
 can actually work rather than duplicated where it cannot:
 
-  $warn <nick> <reason>     record a warning that survives every restart
-  $warnings <nick>          the whole history, with who gave it and when
-  $clearwarns <nick>        wipe somebody's record (mod)
-  $seen <nick>              when the room last heard from them
-  $slowmode <n>             one line per n seconds, enforced by DEVOICING
+  .warn <nick> <reason>     record a warning that survives every restart
+  .warnings <nick>          the whole history, with who gave it and when
+  .clearwarns <nick>        wipe somebody's record (mod)
+  .seen <nick>              when the room last heard from them
+  .slowmode <n>             one line per n seconds, enforced by DEVOICING
 
 The store is an append-only ledger in one Discord channel: one line per record,
 read back on demand. Not a file — the runner's disk is destroyed with the job,
 which is exactly how the previous version of this lost its warns.json every six
 hours without anybody noticing.
 
-$seen needs no store at all. Every line of the room is already relayed into
+.seen needs no store at all. Every line of the room is already relayed into
 Discord, so the answer is in the history — the same source the attendance count
 reads, parsed with the same pattern.
 """
@@ -49,7 +49,7 @@ _LEDGER_RE = re.compile(
     r"^`LEDGER1`\s+(?P<kind>warn|clear|tell|told)\s+\|(?P<nick>[^|]{1,32})\|"
     r"(?P<by>[^|]{1,64})\|(?P<at>\d{1,15})\|(?P<reason>.*)$"
 )
-# The relay format from utils/irc_bridge.py, for $seen.
+# The relay format from utils/irc_bridge.py, for .seen.
 _RELAY_RE = re.compile(r"^\*\*\[(?P<room>[^\]]{1,64})\]\*\*\s+`(?P<nick>[^`]{1,32})`:")
 
 _LEDGER_CHANNEL = os.getenv("RECORD_CHANNEL", "") or getattr(config, "ALERT_CHANNEL", "bot-logs")

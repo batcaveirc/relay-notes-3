@@ -73,7 +73,7 @@ print("— per-user memory stores notable lines, bounded + TTL —")
 b = _make_bridge()
 b._remember_line("Shweta0", "my knee hurts after yesterday's run, going to rest")
 b._remember_line("Shweta0", "ok")                                               # too short
-b._remember_line("Shweta0", "$weather delhi")                                   # command
+b._remember_line("Shweta0", ".weather delhi")                                   # command
 b._remember_line("Shweta0", "https://example.com")                              # URL-only
 b._remember_line("Shweta0", "feeling a bit better this morning though")
 got = b._user_memory.get("shweta0", [])

@@ -19,7 +19,7 @@ So this covers only what a word list and a flood counter structurally cannot:
 4. Advertising — invites to other servers and networks.
 5. Walls of text and join/part cycling.
 
-Everything here is off unless $mod on. Nothing here escalates to a ban: the
+Everything here is off unless .mod on. Nothing here escalates to a ban: the
 worst outcome is a kick, and only after a warning for anyone with standing.
 """
 
@@ -126,7 +126,7 @@ class Moderator:
     def __init__(self, bridge) -> None:
         self.bridge = bridge
         self.enabled = _on(os.getenv("LUNA_MOD", "off"))
-        # Per-room overrides ("$mod on|off #room").
+        # Per-room overrides (".mod on|off #room").
         self.rooms_on: set = set()
         self.rooms_off: set = set()
         self._warns: Dict[str, int] = {}
@@ -163,7 +163,7 @@ class Moderator:
         except Exception:                      # noqa: BLE001
             pass
         # The live trust list, straight out of ChanServ. LUNA_WHITELIST_IRC is a
-        # secret read once at startup, so "!!trust add hazel" meant nothing here
+        # secret read once at startup, so ",trust add hazel" meant nothing here
         # and hazel was kicked seconds after being trusted. The authoritative
         # list is the one Dracula writes.
         try:

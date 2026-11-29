@@ -106,7 +106,7 @@ c("services and our own bots are never rate-limited",
 c("the rate watcher reads the RELAY, so it needs no socket of its own",
   'on_message' in src and '_RELAY_RE.match(message.content' in src)
 
-print("\n— $seen reads the relay, so it needs no store —")
+print("\n— .seen reads the relay, so it needs no store —")
 c("it parses the bridge's relay format",
   bool(RELAY.match("**[batcave]** `aishwarya`: hello")))
 c("and the nick it yields is the speaker",

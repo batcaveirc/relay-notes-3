@@ -1,11 +1,11 @@
 """Who has used which nick and host, across every room Andromeda is in.
 
-Owner, 2026-11-29: "$find username/ip so it can find from its reach in every
+Owner, 2026-11-29: ".find username/ip so it can find from its reach in every
 room that what ip was the person using or what nick name has the person
 changed". Every line that carries nick!user@host (JOIN, PART, QUIT, PRIVMSG,
 NICK, NOTICE) is recorded, in any room she sits in. The index lives in memory,
 so it starts empty after a restart; the Discord join/leave log holds the older
-history and $find searches that too (memory_cog.irc_identity).
+history and .find searches that too (memory_cog.irc_identity).
 
 Hosts are personal, so this answers operators only (the bridge gates it).
 """

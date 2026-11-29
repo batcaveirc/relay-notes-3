@@ -1,5 +1,5 @@
 """#batcave only (owner, 2026-11-29): she posts nowhere else until the OWNER's
-$ai on #room; $ai and $mod take a #room from anywhere; ops cannot switch it."""
+.ai on #room; .ai and .mod take a #room from anywhere; ops cannot switch it."""
 import os
 import tempfile
 import threading
@@ -48,10 +48,10 @@ m = Moderator.__new__(Moderator); m.enabled = False; m.rooms_on = set(); m.rooms
 sc = shared_cmds.SharedCommands.__new__(shared_cmds.SharedCommands)
 sc.bridge = type("B", (), {"moderator": m})(); sc._channel = "#batcave"
 r = sc.cmd_mod("irc", "lucifer", "on #emoji")
-c("$mod on #room: a non-owner is refused and nothing changes", not m.active("#emoji") and "ON" not in r, r)
+c(".mod on #room: a non-owner is refused and nothing changes", not m.active("#emoji") and "ON" not in r, r)
 sc.cmd_mod("irc", "Vikram", "on #emoji")
-c("$mod on #emoji turns moderation on there alone", m.active("#emoji") and not m.active("#batcave"))
+c(".mod on #emoji turns moderation on there alone", m.active("#emoji") and not m.active("#batcave"))
 m.enabled = True; sc.cmd_mod("irc", "Vikram", "off #emoji")
-c("$mod off #emoji turns it off there while it stays on elsewhere", not m.active("#emoji") and m.active("#batcave"))
+c(".mod off #emoji turns it off there while it stays on elsewhere", not m.active("#emoji") and m.active("#batcave"))
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

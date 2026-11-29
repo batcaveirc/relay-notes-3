@@ -38,7 +38,7 @@ c("a declared room is adult even with no topic marker", n2.room_is_adult("#after
 c("declared works with or without the leading #", n2.room_is_adult("#batcave-nsfw"))
 c("and the bridge is told to disclose it in the topic", n2.is_declared_adult("#afterdark"))
 line, refusal = n2.line("fantasy", "#afterdark", "vikram", "vikram")
-c("so $fantasy works there with no $nsfw on", bool(line) and not refusal,
+c("so .fantasy works there with no .nsfw on", bool(line) and not refusal,
   "this is the exact case the owner hit: it should just work in their rooms")
 c("an undeclared, unmarked room is still not adult", not n2.room_is_adult("#random"))
 
@@ -64,15 +64,15 @@ c("nothing happens in a non-adult room", not line and "operator" in refusal, ref
 print("\n— a directed line works on anyone present, UNLESS they opted out —")
 line, refusal = n.line("tempt", "#room", "alice", "bob")
 c("aiming at another person in the adult room works", bool(line) and "bob" in line and not refusal)
-n.opt_out("bob")      # $boundaries
+n.opt_out("bob")      # .boundaries
 line, refusal = n.line("tempt", "#room", "alice", "bob")
-c("but $boundaries makes bob off-limits immediately",
+c("but .boundaries makes bob off-limits immediately",
   not line and "bob" in refusal, "stop the moment someone says no — absolute")
 c("someone who opted out cannot use it themselves either",
   not n.line("afterdark", "#room", "bob")[0])
-n.opt_in("bob")       # $boundaries off
+n.opt_in("bob")       # .boundaries off
 line, refusal = n.line("tempt", "#room", "alice", "bob")
-c("$boundaries off brings them back", bool(line) and not refusal)
+c(".boundaries off brings them back", bool(line) and not refusal)
 
 print("\n— self-targeting is fine —")
 line, refusal = n.line("tempt", "#room", "alice", "alice")
@@ -86,7 +86,7 @@ c("suggestive, not explicit", not any(w in sample.lower() for w in banned),
   "the lines are cinematic flirtation and naughty, not porn")
 
 # The bridge handler: op-gating on the room toggle, and topic-writing.
-print("\n— $nsfw on is operators-only and writes the topic —")
+print("\n— .nsfw on is operators-only and writes the topic —")
 import types
 from utils.irc_bridge import IRCBridge
 
@@ -123,7 +123,7 @@ c("anyone in the adult room can use afterdark (no opt-in step)",
 b2 = bridge(ops=("vikram",)); b2._topics["#room"] = TOPIC_MARK + " adult"
 b2.try_nsfw_command("#room", "bob", f"{P}boundaries")
 b2.try_nsfw_command("#room", "alice", f"{P}tempt bob")
-c("but someone who typed $boundaries is not targeted",
+c("but someone who typed .boundaries is not targeted",
   not any(x.startswith("MSG #room") for x in b2.sent if "tempt" not in x.lower()) or
   all("bob" not in x for x in b2.sent if x.startswith("MSG #room")),
   f"{b2.sent}")

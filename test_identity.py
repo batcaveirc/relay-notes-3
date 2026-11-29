@@ -1,4 +1,4 @@
-"""$find <nick|host> (owner, 2026-11-29): hosts, other nicks and renames from
+""".find <nick|host> (owner, 2026-11-29): hosts, other nicks and renames from
 every room she is in, plus the Discord join log — for operators only."""
 import asyncio
 import threading

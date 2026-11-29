@@ -51,7 +51,7 @@ def is_irc_owner(nick: str, bridge=None, channel: str = "") -> bool:
 
     An empty LUNA_OWNERS_IRC must not mean "everyone" for a command that
     decides whether people get kicked — but it must not mean "nobody" either,
-    which is what happened live: $mod answered with silence because the secret
+    which is what happened live: .mod answered with silence because the secret
     was never set. Falling back to channel ops is self-configuring and matches
     who already holds that authority in the room.
     """
@@ -69,12 +69,12 @@ def is_irc_authorized(nick: str) -> bool:
     """Who may use the ORDINARY commands: everyone.
 
     This used to mean "owners and whitelist only, unless neither is
-    configured". Setting LUNA_OWNERS_IRC therefore switched $help, $ping,
-    $roll and the rest OFF for the entire room, silently — the dispatcher
+    configured". Setting LUNA_OWNERS_IRC therefore switched .help, .ping,
+    .roll and the rest OFF for the entire room, silently — the dispatcher
     returned None and the bot simply never answered. A list of who is in charge
     must not double as a list of who is allowed to speak to the bot.
 
-    Restricted commands do their own checking; $mod asks is_irc_owner.
+    Restricted commands do their own checking; .mod asks is_irc_owner.
     """
     return True
 
@@ -121,7 +121,7 @@ class SharedCommands:
         if not text.startswith(pfx):
             return None
         # ANOTHER BOT'S COMMAND. The standbys use "$$" and Luna uses "$", so
-        # "$$trivia" parses here as prefix + "$trivia" — unknown. That was
+        # "$$trivia" parses here as prefix + ".trivia" — unknown. That was
         # harmless while unknown commands were silent; the moment they started
         # answering, Luna began interrupting every single standby command with
         # "I do not know $$trivia". Caught in a live test within the hour.
@@ -156,7 +156,7 @@ class SharedCommands:
     # there is no live bot to ask (tests, and the window before the cogs
     # finish loading) — elsewhere_on_discord() prefers the real thing.
     # test_help_audit.py fails if this drifts out of date again, which is how
-    # $find came to be answered with "I do not know $find".
+    # .find came to be answered with "I do not know .find".
     DISCORD_ONLY = {
         "about", "activity", "ai", "ask", "batcheck", "batstatus", "bridges",
         "bs", "clearwarns", "commands", "compat", "confess", "dare", "deop",
@@ -182,8 +182,8 @@ class SharedCommands:
         """Does this command exist, just not here?
 
         DISCORD_ONLY was a hand-written set, and it drifted the moment new
-        commands landed: $find, $tell, $stats and $mood were all answered on
-        IRC with "I do not know $find" — which is not true. It exists; it is
+        commands landed: .find, .tell, .stats and .mood were all answered on
+        IRC with "I do not know .find" — which is not true. It exists; it is
         somewhere else, and those are completely different things to be told
         when you are trying to work out whether the bot is broken.
 
@@ -220,7 +220,14 @@ class SharedCommands:
                 if self.elsewhere_on_discord(cmd):
                     return (f"{p}{cmd} works from Discord, not from here. "
                             f"On IRC I answer: {here}")
-                return f"I do not know {p}{cmd}. Try {p}help."
+                # With "." as the prefix, ".lol" or "...ok" is chat, not a
+                # command. Answer only a near miss of a real command; stay
+                # quiet otherwise so the bot does not interrupt the room.
+                import difflib
+                near = difflib.get_close_matches(cmd, self.irc_command_names(), n=1, cutoff=0.75)
+                if near:
+                    return f"I do not know {p}{cmd} — did you mean {p}{near[0]}? Try {p}help."
+                return None
             return None
         try:
             return method(platform, name, args)
@@ -261,7 +268,7 @@ class SharedCommands:
                 f"{p}mute {p}unmute <nick> · "
                 f"{p}irckick <nick> [reason] · {p}ircban {p}ircunban <nick> · "
                 f"{p}ircwho who is in the room. "
-                f"{p}$host on [#room]|off|status — host the room (invites only from the #room you name): greet newcomers, icebreakers in "
+                f"{p}host on [#room]|off|status — host the room (invites only from the #room you name): greet newcomers, icebreakers in "
                 f"quiet moments, a song from DarkClaw now and then; quiet while chat flows. "
                 f"Rooms: {p}part #room — leave a room now (any but a bridged one). "
                 f"Bridge admin: {p}ircjoin {p}ircleave {p}irctopic {p}ircinfo {p}ircreconnect. "
@@ -299,12 +306,12 @@ class SharedCommands:
                 f"[\x02Owner\x02] Where I speak: only {self.bridge._main_room() if self.bridge else '#batcave'} "
                 f"by myself. {p}ai on #room lets me talk (and relay) in another room, {p}ai off #room "
                 f"silences it again — works from anywhere. {p}mod on|off #room moderates one room. "
-                f"{p}nsfw on|off makes a room adult (uncensored models there). DarkClaw's !!aicheck "
+                f"{p}nsfw on|off makes a room adult (uncensored models there). DarkClaw's ,aicheck "
                 f"shows what every AI key has left today. While you are away (no Vikram/Vampire in the "
                 f"room) and DarkClaw is not here either, I answer anyone who mentions you."
             )
         if sub in ("irc", "bridge"):
-            # $to matters most here. Two IRC rooms feed one Discord channel, so
+            # .to matters most here. Two IRC rooms feed one Discord channel, so
             # without it everything typed in Discord goes to whichever room was
             # configured first and the other is unreachable — which is exactly
             # what happened to #batcave.
@@ -327,7 +334,7 @@ class SharedCommands:
             f"Bridge: {p}ping {p}nicks {p}say · "
             # No mod command names here: the top line is what everyone sees, and
             # ordinary users should not learn the moderation surface from it.
-            # $help mod carries them, and only shows them to operators.
+            # .help mod carries them, and only shows them to operators.
             f"More: {p}help memory | {p}help fun | {p}help bridge | {p}help nsfw"
             + (f" | {p}help mod" if is_irc_owner(name, self.bridge, self._channel) else "")
             + (f" | {p}help owner" if is_strict_owner(name) else "")
@@ -381,7 +388,7 @@ class SharedCommands:
 
     # ── canned fun (stateless; see utils/fun.py) ────────────────────────────
     # Commands whose answer belongs in the ROOM, not a private notice — the
-    # whole point of "$hug nora" or "$8ball" is that everyone sees it. Anything
+    # whole point of ".hug nora" or "$8ball" is that everyone sees it. Anything
     # NOT listed here (help, mod, status, memory look-ups) stays a private notice
     # to the person who asked.
     PUBLIC_CMDS = {"8ball", "dadjoke", "fact", "icebreaker", "roll", "flip",
@@ -426,7 +433,7 @@ class SharedCommands:
         return f"IRC ({len(nicks)}): " + ", ".join(nicks)
 
     def cmd_mod(self, platform, name, args):
-        """$mod on|off — Luna's auto-moderation.
+        """.mod on|off — Luna's auto-moderation.
 
         Owner-gated: this decides whether people get kicked, so it must not be
         something any passer-by can flip. Off by default, because a brand-new
@@ -442,7 +449,7 @@ class SharedCommands:
         arg = parts[0] if parts else ""
         room = parts[1] if len(parts) > 1 and parts[1].startswith("#") else ""
         if room:
-            # "$mod on|off #room" — one room, from anywhere (owner only).
+            # ".mod on|off #room" — one room, from anywhere (owner only).
             if platform == "irc" and not is_strict_owner(name):
                 return "only the owner can switch moderation for a room."
             if arg in ("on", "enable"):

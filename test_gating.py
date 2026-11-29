@@ -3,8 +3,8 @@
     python3 test_gating.py
 
 Written after an audit found 26 of Luna's 43 commands carrying no authority
-check at all — including $sendregulars, which triggers the HMAC-signed
-attendance feed that decides who Dracula trusts, and $to, which re-routes where
+check at all — including .sendregulars, which triggers the HMAC-signed
+attendance feed that decides who Dracula trusts, and .to, which re-routes where
 a whole Discord channel's messages land in IRC. Both were open to anybody who
 could type.
 
@@ -165,7 +165,7 @@ c("a non-mod is refused", refused is False)
 c("and is TOLD, not left wondering whether the bot is broken", len(said) == 1,
   "silence here reads as a dead command, and the room reports it as a bug")
 
-print("\n— mod commands are hidden from ordinary users in $help —")
+print("\n— mod commands are hidden from ordinary users in .help —")
 import shared_cmds
 
 
@@ -182,11 +182,11 @@ top_user = sc.cmd_help("irc", "randomuser", "")
 c("a normal user's top help shows no mod command names",
   not any(w in top_user for w in ("irckick", "ircban", "devoice", "{p}op")),
   "the owner asked that ordinary users not even get to know them")
-c("and does not even point them at $help mod", "help mod" not in top_user)
+c("and does not even point them at .help mod", "help mod" not in top_user)
 # CHANGED ON PURPOSE 2026-11-29 (owner: "hide things from normal users"): even
 # the refusal told them a mod list exists. They now just get the normal help.
 _um = sc.cmd_help("irc", "randomuser", "mod")
-c("a normal user asking $help mod learns nothing about it",
+c("a normal user asking .help mod learns nothing about it",
   "irckick" not in _um and "operators" not in _um and _um == sc.cmd_help("irc", "randomuser", ""))
 c("but an operator still sees the mod list",
   "op" in sc.cmd_help("irc", "vikram", "mod").lower()

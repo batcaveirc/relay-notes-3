@@ -2,10 +2,10 @@
 
     python3 test_ircmemory.py
 
-$find, $tell, $stats and the rest were written as Discord commands, so from IRC
+.find, .tell, .stats and the rest were written as Discord commands, so from IRC
 — which is where the room actually is — they did nothing and appeared in no help
 listing. The owner asked the obvious question: "what are the new commands of
-luna1 that you added i dont see them in $help did you update it or no".
+luna1 that you added i dont see them in .help did you update it or no".
 
 The work now lives in methods that return text, and the bridge hands them to
 Discord's loop and queues the answer back. That indirection is the whole point
@@ -79,11 +79,11 @@ print("\n— and does not swallow anything else —")
 b = bridge()
 c("an ordinary command is left to the normal dispatcher",
   b.try_memory_command("#c", "bob", f"{P}roll 2d6") is False,
-  "returning True here would make $roll silently stop working")
+  "returning True here would make .roll silently stop working")
 b = bridge()
 c("another bot's doubled prefix is not ours",
   b.try_memory_command("#c", "bob", f"{P}{P}trivia") is False,
-  "$$trivia parses as prefix + $trivia and belongs to a standby")
+  "$$trivia parses as prefix + .trivia and belongs to a standby")
 b = bridge()
 c("a bare prefix is not a command", b.try_memory_command("#c", "bob", P) is False)
 
@@ -95,7 +95,7 @@ c("with the cog unloaded it takes the line AND says why",
   f"took={took} said={b.noticed}")
 b = bridge()
 b.try_memory_command("#c", "bob", f"{P}tell bob")
-c("a $tell with no message gets the usage, not nothing",
+c("a .tell with no message gets the usage, not nothing",
   b.noticed and "tell <nick> <message>" in b.noticed[0][1], f"{b.noticed}")
 
 print("\n— one scan at a time per person —")
@@ -157,7 +157,7 @@ cog._denied = ["batcave"]
 note = cog._denial_note()
 c("without Read Message History it names the channel and the permission",
   "batcave" in note and "Read Message History" in note,
-  f"{note!r} — otherwise $find answers 'nothing found' and nobody looks at permissions")
+  f"{note!r} — otherwise .find answers 'nothing found' and nobody looks at permissions")
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

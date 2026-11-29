@@ -213,7 +213,7 @@ class AdminCog(commands.Cog, name="Admin"):
     async def irc_join(self, ctx: commands.Context, irc_channel: str,
                        discord_channel: str = ""):
         """Bridge this Discord channel to an IRC channel.
-        Usage: !!ircjoin #IRCroom [#discord-channel]"""
+        Usage: .ircjoin #IRCroom [#discord-channel]"""
         if not self._bridge:
             await ctx.send("❌ IRC bridge not running.")
             return
@@ -231,7 +231,7 @@ class AdminCog(commands.Cog, name="Admin"):
     @mod_only()
     async def irc_leave(self, ctx: commands.Context, irc_channel: str):
         """Remove the bridge to an IRC channel and PART it.
-        Usage: !!ircleave #IRCroom"""
+        Usage: .ircleave #IRCroom"""
         if not self._bridge:
             await ctx.send("❌ IRC bridge not running.")
             return
@@ -281,7 +281,7 @@ class AdminCog(commands.Cog, name="Admin"):
     @commands.command(name="ircnick")
     @mod_only()
     async def irc_nick(self, ctx: commands.Context, new_nick: str):
-        """Change Luna's IRC nick. Usage: !!ircnick NewNick"""
+        """Change Luna's IRC nick. Usage: .ircnick NewNick"""
         if not self._bridge:
             await ctx.send("❌ IRC bridge not running.")
             return
@@ -307,7 +307,7 @@ class AdminCog(commands.Cog, name="Admin"):
 
         Use to test whether other Discord bots will respond to Luna's
         messages. Example in a channel with NotSoBot:
-            $dcecho .ping
+            .dcecho .ping
         If NotSoBot replies, the bot-to-bot proxy path works for it.
         If NotSoBot stays silent, it filters bot messages (most do).
         """

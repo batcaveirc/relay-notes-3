@@ -3,7 +3,7 @@
     python3 test_moderation.py
 
 Written after Luna kicked hazel out of #batcave on 2026-09-25, eleven seconds
-after Vikram had run BOTH "!!protect add hazel" and "!!trust add hazel". Hazel
+after Vikram had run BOTH ",protect add hazel" and ",trust add hazel". Hazel
 had posted an audio clip through the room's own uploader. The transcript:
 
     [7:42:02] <hazel> Uploaded file: https://kiwiirc.hybridirc.com/files/...webm
@@ -17,7 +17,7 @@ Three separate faults lined up:
     actually kicks people never got it. One rule, two implementations, one fixed.
 
  2. Luna's exempt list was a SECRET read once at startup. Trust lives in ChanServ
-    FLAGS, which is what !!trust writes, so a user trusted thirty seconds ago was
+    FLAGS, which is what ,trust writes, so a user trusted thirty seconds ago was
     a stranger to her.
 
  3. "Noctua" is Luna wearing a rotated nick — and her own never-touch list was a

@@ -50,7 +50,7 @@ bot._irc_bridge = bridge   # exposed to cogs
 
 
 def _credit() -> str:
-    """Author credit for !!about. Empty unless LUNA_CREDIT is set, so this
+    """Author credit for .about. Empty unless LUNA_CREDIT is set, so this
     public repo never carries a real person's handle."""
     who = os.getenv("LUNA_CREDIT", "").strip()
     return f" created by **{who}**" if who else ""
@@ -85,14 +85,14 @@ COGS = [
 #   economy_cog  — it cannot work here. Balances live in data/shards.json,
 #                  that directory is not tracked in git, and the runner is
 #                  ephemeral: every job ends and takes the file with it. So
-#                  $shards, $richest and the leaderboard silently reset every
+#                  .shards, .richest and the leaderboard silently reset every
 #                  few hours and always have. A scoreboard that forgets is
 #                  worse than no scoreboard, because people trust it.
 #   tarot_cog    — novelty, and excluded by this file's own description above.
 #   spells_cog   — the same.
 #
 # ai_cog and social_cog are kept deliberately. The docstring says "no AI", but
-# $ai is the thing people actually use Luna for — she answers by name in the
+# .ai is the thing people actually use Luna for — she answers by name in the
 # room every day — and that line is simply stale.
 
 # ── Events ────────────────────────────────────────────────────────────────────
@@ -351,7 +351,7 @@ async def help_cmd(ctx):
         inline=False,
     )
     # The adult family is the one section IRC had and this embed did not:
-    # $help nsfw listed eight commands on IRC while a Discord user could not
+    # .help nsfw listed eight commands on IRC while a Discord user could not
     # discover a single one of them. Same bot, same features, two surfaces —
     # test_help_audit.py now checks them both for exactly this.
     em.add_field(

@@ -8,15 +8,15 @@ it forgets everything when the host hands over, roughly every six hours.
 
 Luna relays every line into Discord, and Discord keeps it. So:
 
-  $find <text>        search what the room has actually said
-  $tell <nick> <msg>  leave a message, delivered when they next speak
-  $stats              who talks here, and when the room is awake
+  .find <text>        search what the room has actually said
+  .tell <nick> <msg>  leave a message, delivered when they next speak
+  .stats              who talks here, and when the room is awake
 
-None of these are new IRC ideas — MemoServ has done $tell for decades. What is
+None of these are new IRC ideas — MemoServ has done .tell for decades. What is
 new is that they work HERE, from the room's own history, without anybody needing
 to register with a service or remember a syntax.
 
-$tell is the one with a trust boundary. A message left for somebody is delivered
+.tell is the one with a trust boundary. A message left for somebody is delivered
 to them privately later, in Luna's voice, so it must not become a way to put
 words in her mouth or to harass somebody who cannot see who sent it. It carries
 the sender's name, it is rate-limited per sender, and it is refused for anybody
@@ -79,13 +79,13 @@ class MemoryCog(commands.Cog, name="Memory"):
                     return ch
         return None
 
-    # ── $find ────────────────────────────────────────────────────────────────
+    # ── .find ────────────────────────────────────────────────────────────────
 
     # ── The work, separated from how it was asked for ────────────────────────
     #
     # These used to live inside the command bodies, tangled with ctx.send, which
     # meant IRC could not reach a single one of them — and IRC is where the room
-    # actually is. The owner put it plainly: the new commands were not in $help
+    # actually is. The owner put it plainly: the new commands were not in .help
     # and did not work, because they were Discord-side and nothing said so.
     #
     # So the work returns DATA and the callers dress it. Discord gets code
@@ -231,7 +231,7 @@ class MemoryCog(commands.Cog, name="Memory"):
         return f'{len(hits)} for "{needle[:40]}" — {body}{more}'
 
     async def irc_identity(self, needle: str, local: str, joinlog_channel) -> str:
-        """$find <nick|host> for operators: her live index, then the Discord
+        """.find <nick|host> for operators: her live index, then the Discord
         join/leave log (which survives restarts and carries every host)."""
         q = (needle or "").strip().lower().lstrip("*!@")
         found = []
@@ -295,7 +295,7 @@ class MemoryCog(commands.Cog, name="Memory"):
         await ctx.send(f"**{len(hits)}** match(es) for **{text[:60]}**\n```\n"
                        + "\n".join(lines) + f"\n```{more}")
 
-    # ── $tell ────────────────────────────────────────────────────────────────
+    # ── .tell ────────────────────────────────────────────────────────────────
 
     @commands.command(name="tell", aliases=["memo"])
     async def tell(self, ctx: commands.Context, nick: str, *, message: str) -> None:
@@ -383,7 +383,7 @@ class MemoryCog(commands.Cog, name="Memory"):
                 except discord.Forbidden:
                     pass
 
-    # ── $stats ───────────────────────────────────────────────────────────────
+    # ── .stats ───────────────────────────────────────────────────────────────
 
     @commands.command(name="stats", aliases=["activity"])
     async def stats(self, ctx: commands.Context) -> None:
@@ -403,7 +403,7 @@ class MemoryCog(commands.Cog, name="Memory"):
         )
 
 
-    # ── $quote / $onthisday ──────────────────────────────────────────────────
+    # ── .quote / .onthisday ──────────────────────────────────────────────────
     #
     # The owner asked for "more fun stuff as it remember conversations from
     # discord history". These are that: the memory already exists, and the only
@@ -425,7 +425,7 @@ class MemoryCog(commands.Cog, name="Memory"):
         lines = [f"[{room}] {nick}: {said[:90]}" for _at, room, nick, said in rows]
         await ctx.send(f"**{days} day(s) ago**\n```\n" + "\n".join(lines) + "\n```")
 
-    # ── $mood ────────────────────────────────────────────────────────────────
+    # ── .mood ────────────────────────────────────────────────────────────────
 
     @commands.command(name="mood")
     async def mood(self, ctx: commands.Context) -> None:

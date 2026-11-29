@@ -1,8 +1,8 @@
-"""$find, $tell and $stats — and the trust boundary $tell creates.
+""".find, .tell and .stats — and the trust boundary .tell creates.
 
     python3 test_memory.py
 
-$tell is the one worth attacking. A message left for somebody is delivered later,
+.tell is the one worth attacking. A message left for somebody is delivered later,
 privately, in Luna's voice — so it must not become a way to put words in her mouth,
 to harass somebody who cannot see who sent it, or to fill the room with memos.
 """
@@ -67,7 +67,7 @@ c("and the reader skips anything already receipted",
 c("with an in-process guard for the same run",
   "self._delivered" in src)
 
-print("\n— $find —")
+print("\n— .find —")
 c("it reads the relay, which is the only scrollback this room has",
   "_RELAY_RE.match" in src and "ch.history" in src)
 c("only Luna's own lines count as the room speaking",
@@ -81,7 +81,7 @@ c("and the output is bounded", "hits[:10]" in src
   and "cap: int = 60" in src and "[:cap]" in src,
   "an unbounded history scan is both a slow command and a flood risk")
 
-print("\n— $stats —")
+print("\n— .stats —")
 c("it counts people, hours and rooms", all(w in src for w in ("talkers", "hours", "rooms")))
 c("and leaves the bots out of the tally", "_NEVER_TOUCH" in src)
 
@@ -112,7 +112,7 @@ c("it needs no stored state, which a six-hourly restart would lose",
 c("the persona itself never rotates — only the weather",
   "SYSTEM_PROMPT + " in (pathlib.Path(__file__).parent / "cogs" / "ai_cog.py").read_text(),
   "she/her, old, unbothered, Hinglish — those are Luna, not a mood")
-c("and $mood says which one, and what is next",
+c("and .mood says which one, and what is next",
   "def mood" in src and "Later:" in src)
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")

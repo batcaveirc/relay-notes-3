@@ -32,7 +32,7 @@ OWNER_IDS = {
 }
 
 # ── IRC Bridge ────────────────────────────────────────────────────────────────
-# Hosted AI for the !!ai command. No localhost anywhere: the bot must run
+# Hosted AI for the ,ai command. No localhost anywhere: the bot must run
 # unchanged on any host, so the key is a secret and the model an env var.
 GROQ_API_KEY        = os.getenv("GROQ_API_KEY", "")
 GROQ_MODEL          = os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
@@ -50,7 +50,7 @@ IRC_REALNAME      = os.getenv("IRC_REALNAME", "Keeping the night company")
 # ── AI ────────────────────────────────────────────────────────────────────────
 
 # ── BatBot monitoring ────────────────────────────────────────────────────────
-# Optional health URL for the Vampire bot. Unset = $batstatus reports the
+# Optional health URL for the Vampire bot. Unset = .batstatus reports the
 # IRC side only, which is the useful half anyway.
 BATBOT_REPLIT_URL     = os.getenv("BATBOT_REPLIT_URL", "")
 # Optional link shown in Discord when the Vampire bot looks down.
@@ -130,9 +130,9 @@ ALERT_CHANNEL         = os.getenv("ALERT_CHANNEL", "bot-logs")
 MOD_ROLE              = os.getenv("MOD_ROLE") or "Moderator"
 
 # ── Bot identity ──────────────────────────────────────────────────────────────
-# "$" is Luna's alone. "!" is the Vampire bot's and "!!" is Dracula's, so a
-# shared prefix means two bots answering one line — or neither, if they both
-# assume the other took it.
-PREFIX    = os.getenv("LUNA_PREFIX", "$")
+# "." is Andromeda's alone and "," is DarkClaw's (owner, 2026-11-29: one key,
+# easier to type than "$" and "!!"). A shared prefix means two bots answering
+# one line — or neither, if they both assume the other took it.
+PREFIX    = os.getenv("LUNA_PREFIX", ".")
 BOT_NAME  = "Luna"
 BOT_COLOR = 0x9B59B6   # Purple — Luna's signature colour

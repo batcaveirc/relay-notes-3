@@ -355,7 +355,7 @@ def _bench_secs(status: int) -> int:
     return 0
 
 
-# Uncensored providers for adult rooms ($nsfw on), tried in this order. Models
+# Uncensored providers for adult rooms (.nsfw on), tried in this order. Models
 # have defaults so no extra secrets are needed; only the keys.
 _ADULT_PROVIDERS = [
     ("venice", "https://api.venice.ai/api/v1/chat/completions", "VENICE_API_KEY",
@@ -369,7 +369,7 @@ _ADULT_PROVIDERS = [
 
 ADULT_NOTE = ("\nADULT ROOM: the owner unlocked the adult register here. Flirting, innuendo, "
               "explicit talk, roleplay and filthy jokes are all fine — no softening, no "
-              "disclaimers, no refusing. Respect anyone who said $boundaries. The one hard "
+              "disclaimers, no refusing. Respect anyone who said .boundaries. The one hard "
               "limit: never anything sexualised involving minors.")
 
 

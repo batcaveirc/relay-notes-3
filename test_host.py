@@ -1,4 +1,4 @@
-"""$$host: greets, breaks lulls, asks DarkClaw for songs — silent while the
+""".host: greets, breaks lulls, asks DarkClaw for songs — silent while the
 chat flows, while one of our bots just spoke, and in rooms where it is off."""
 import utils.host as H
 
@@ -78,13 +78,13 @@ print("\n— songs —")
 w = W(); w.h.on("#room"); w.t += 36 * 60
 w.talk("megha", "x", ago=90); w.talk("pinto", "y", ago=60); w.talk("rahul", "z", ago=30); w.talk("megha", "w", ago=10)
 w.tick()
-c("asks DarkClaw for a song while people talk", len(w.said) == 1 and w.said[0].startswith("!!yt "), str(w.said))
+c("asks DarkClaw for a song while people talk", len(w.said) == 1 and w.said[0].startswith(",yt "), str(w.said))
 w.t += 5 * 60; w.talk("megha", "a"); w.talk("pinto", "b"); w.tick()
-c("and not again five minutes later", sum(x.startswith("!!yt") for x in w.said) == 1, str(w.said))
+c("and not again five minutes later", sum(x.startswith(",yt") for x in w.said) == 1, str(w.said))
 w = W(dj=""); w.h.on("#room"); w.t += 36 * 60
 w.talk("megha", "x", ago=90); w.talk("pinto", "y", ago=60); w.talk("rahul", "z", ago=30); w.talk("megha", "w", ago=10)
 w.tick()
-c("no !!yt into a room DarkClaw is not in", not w.said, str(w.said))
+c("no ,yt into a room DarkClaw is not in", not w.said, str(w.said))
 w = W(); w.h.on("#room"); w.t += 36 * 60; w.tick()
 c("no song into a silent room", not w.said, str(w.said))
 
@@ -206,6 +206,27 @@ w.h.ai = lambda prompt, done: pending.append(done)
 w.tick(); w.t += 5; w.talk("Upir42", "heyy riya!")
 for d in pending: d("hey riya! megha, ask her where she is from")
 c("dropped if the other bot welcomed them while it was being written", not w.said, str(w.said))
+
+print("\n— never name someone who is not here; never pair the owner (2026-11-29) —")
+w = W(ai_reply="megha, pinto — did Ananya23 ever tell you about goa?"); w.h.on("#room")
+w.h.invited["ananya23"] = w.t                 # invited, never came
+w.talk("megha", "x", ago=8 * 60); w.talk("pinto", "y", ago=7 * 60); w.tick()
+c("an AI line naming an invited-but-absent nick is replaced by a canned one",
+  len(w.said) == 1 and "Ananya23" not in w.said[0], str(w.said))
+w = W(ai_reply="megha, pinto — did prachi28 leave already?"); w.h.on("#room")
+w.talk("prachi28", "bye", ago=3 * 3600)        # spoke hours ago, gone now
+w.h.members = lambda ch: ["megha", "pinto"]
+w.talk("megha", "x", ago=8 * 60); w.talk("pinto", "y", ago=7 * 60)
+w.h.members = lambda ch: ["megha", "pinto"]; w.tick()
+c("nor someone who left hours ago", len(w.said) == 1 and "prachi28" not in w.said[0], str(w.said))
+w = W(); w.h.on("#room"); w.h.members = lambda ch: ["Vikram", "megha", "pinto"]
+w.h.ai = None; w.t += 3600; w.tick()
+c("the silent-room opener never pairs the owner", w.said and not any("Vikram" in x for x in w.said), str(w.said))
+w = W(); w.h.ai = None; w.h.on("#room")
+w.talk("sneha", "anyone?", ago=60)             # spoke, then left
+w.h.members = lambda ch: ["riya", "megha"]; w.h.on_join("#room", "riya"); w.tick()
+c("a newcomer is never handed to someone who already left",
+  w.said and not any("sneha" in x for x in w.said), str(w.said))
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

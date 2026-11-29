@@ -82,7 +82,7 @@ jobs:
           RECORD_CHANNEL: ${{ secrets.RECORD_CHANNEL }}
           RECORD_SCAN: ${{ secrets.RECORD_SCAN || '4000' }}
           SEEN_WINDOW_DAYS: ${{ secrets.SEEN_WINDOW_DAYS || '30' }}
-          # Hosted AI for !!ai. Placeholder until the key is added — without
+          # Hosted AI for ,ai. Placeholder until the key is added — without
           # it the command says so plainly instead of erroring.
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           GROQ_MODEL: ${{ secrets.GROQ_MODEL || 'openai/gpt-oss-20b' }}
@@ -217,7 +217,7 @@ jobs:
           NSFW_CHANNEL: ${{ secrets.NSFW_CHANNEL || 'nsfw' }}
           ALERT_CHANNEL: ${{ secrets.ALERT_CHANNEL || 'bot-logs' }}
           MOD_ROLE: ${{ secrets.MOD_ROLE }}
-          LUNA_PREFIX: ${{ secrets.LUNA_PREFIX || '$' }}
+          LUNA_PREFIX: ${{ secrets.LUNA_PREFIX || '.' }}
           # $$host — rooms to host from startup, and where she invites FROM when
           # no room is named ("$$host on #room" overrides it).
           LUNA_HOST_ROOMS: ${{ secrets.LUNA_HOST_ROOMS || '' }}

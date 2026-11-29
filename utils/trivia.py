@@ -139,7 +139,7 @@ class Trivia:
         return None
 
     def one_off(self) -> str:
-        """A single question outside a running session (the plain $trivia)."""
+        """A single question outside a running session (the plain .trivia)."""
         self.idx = random.randrange(len(QUESTIONS))
         self.answered = False
         return QUESTIONS[self.idx][0]

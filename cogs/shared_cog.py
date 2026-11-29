@@ -1,9 +1,9 @@
 """
 Discord wrapper for shared_cmds.py — exposes the cross-platform
-commands as `!!s <cmd>` group to avoid colliding with existing Luna
-commands like !!ping, !!help, !!batstatus.
+commands as `.s <cmd>` group to avoid colliding with existing Luna
+commands like .ping, .help, .batstatus.
 
-Example: !!s ping, !!s roll 2d6, !!s 8ball will I finish my project?
+Example: .s ping, .s roll 2d6, .s 8ball will I finish my project?
 """
 
 from discord.ext import commands

@@ -38,19 +38,30 @@ def next_font(rnd=random.random) -> str:
 
 def style(text: str, names=(), font: str | None = None, color: str | None = "", rnd=random.random) -> str:
     text = str(text)
-    if re.match(r"^\s*(!!|\$\$?|\.)\S", text):
+    if re.match(r"^\s*(!!|\$\$?|\.|,)\S", text):
         return text                                    # a command must arrive as typed
     keep_names = {n.lower() for n in names}
     m = _MAPS.get(font or next_font(), {})
+    toks = re.split(r"(\s+)", text)
+
+    def plain_word(t: str) -> bool:
+        return bool(t) and not t.isspace() and not _KEEP.match(t) and not re.search(r"[^\x00-\x7F]", t) \
+            and re.sub(r"^[^A-Za-z0-9_]+|[^A-Za-z0-9_]+$", "", t).lower() not in keep_names
+    # Only ONE short run of 2-4 words gets the font (owner: fancy letters are 4
+    # bytes each and a fully styled line was cut off).
+    eligible = [i for i, t in enumerate(toks) if plain_word(t)]
+    run = max(1, min(len(eligible), 2 + int(rnd() * 3)))
+    start = int(rnd() * (len(eligible) - run + 1)) if len(eligible) > run else 0
+    fancy = set(eligible[start:start + run])
     out = []
-    for tok in re.split(r"(\s+)", text):
+    for i, tok in enumerate(toks):
         if not tok or tok.isspace():
             out.append(tok)
             continue
         pre, core, post = _EDGE.match(tok).groups()
         if core and core.lower() in keep_names:
             out.append(f"{pre}\x02{core}\x02{post}")
-        elif _KEEP.match(tok) or re.search(r"[^\x00-\x7F]", tok):
+        elif i not in fancy:
             out.append(tok)
         else:
             out.append("".join(m.get(ch, ch) for ch in tok))
