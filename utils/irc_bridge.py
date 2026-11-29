@@ -411,6 +411,8 @@ class IRCBridge:
                 _st = _json.loads(p.read_text())
                 self._ai_disabled_rooms = {str(k).lower() for k in (_st.get("disabled") or [])}
                 self._speak_rooms = {str(k).lower() for k in (_st.get("speak") or [])}
+                for _r in (_st.get("nsfw") or []):
+                    self._nsfw.set_room(_r, True)
         except Exception:
             pass
         # Speak only where she is an operator. The owner: "make sure my bots dont
@@ -1493,7 +1495,8 @@ class IRCBridge:
             p = pathlib.Path(os.getenv("AI_STATE_PATH") or
                              pathlib.Path(__file__).parent.parent / "ai_room_state.json")
             p.write_text(_json.dumps({"disabled": sorted(self._ai_disabled_rooms),
-                                      "speak": sorted(getattr(self, "_speak_rooms", set()))}))
+                                      "speak": sorted(getattr(self, "_speak_rooms", set())),
+                                      "nsfw": self._nsfw.toggled_rooms()}))
         except Exception as e:            # noqa: BLE001
             print(f"[irc_bridge] AI state save failed: {e}", flush=True)
 
@@ -1516,21 +1519,12 @@ class IRCBridge:
             if arg not in ("on", "off"):
                 self._notice(nick, f"{config.PREFIX}nsfw on  ·  {config.PREFIX}nsfw off")
                 return True
-            cur = self.get_topic(irc_ch) or ""
-            new = (self._nsfw.topic_with_notice(cur) if arg == "on"
-                   else self._nsfw.topic_without_notice(cur))
-            if new.strip() == cur.strip():
-                # Already in that state: re-sending the same topic still makes
-                # the server announce a "topic change" to the whole room.
-                self._notice(nick, f"Adult mode is already {arg} — topic left alone.")
-                return True
-            if arg == "on":
-                self._raw(f"TOPIC {irc_ch} :{self._nsfw.topic_with_notice(cur)}")
-                self._notice(nick, "Adult mode on — the topic now says so, so everyone "
-                                   "entering is told. Users opt in with .age18 yes / .consent on.")
-            else:
-                self._raw(f"TOPIC {irc_ch} :{self._nsfw.topic_without_notice(cur)}")
-                self._notice(nick, "Adult mode off — disclosure removed from the topic.")
+            # Never touches the topic (owner, 2026-11-29): the daily topic already
+            # shows "NSFW on/off", and a descriptive topic change was unwanted.
+            changed = self._nsfw.set_room(irc_ch, arg == "on")
+            if changed:
+                self._save_ai_state()
+            self._notice(nick, f"NSFW {arg} in {irc_ch}" + ("" if changed else " (it already was)") + ".")
             return True
 
         # The opt-OUT. Entering the disclosed room is the agreement, so there is

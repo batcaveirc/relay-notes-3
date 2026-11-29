@@ -30,6 +30,8 @@ turns into content nobody agreed to.
 """
 from __future__ import annotations
 
+import re
+
 import random
 
 # The disclosure that goes into a room's topic when adult mode is turned on.
@@ -113,6 +115,20 @@ class Nsfw:
         # can say .boundaries and the bot will not aim anything at them. Per
         # session, so it resets clean on reconnect.
         self._opted_out: set[str] = set()
+        # Rooms switched on with .nsfw on. Kept HERE, not in the topic: the
+        # owner (2026-11-29) does not want the topic rewritten — the daily topic
+        # already carries "NSFW on/off".
+        self._toggled: set[str] = set()
+
+    def set_room(self, channel: str, on: bool) -> bool:
+        """Switch a room; True if that changed anything."""
+        c = _norm(channel)
+        was = c in self._toggled
+        (self._toggled.add if on else self._toggled.discard)(c)
+        return was != on
+
+    def toggled_rooms(self) -> list:
+        return sorted(self._toggled)
 
     # ── room state, read from the topic ──────────────────────────────────────
     def room_is_adult(self, channel: str) -> bool:
@@ -122,7 +138,11 @@ class Nsfw:
         if c in self._adult_rooms or (c.startswith("#") and c.lstrip("#") in
                                       {r.lstrip("#") for r in self._adult_rooms}):
             return True
-        return TOPIC_MARK in (self._topic_of(channel) or "")
+        if c in self._toggled:
+            return True
+        topic = re.sub(r"\x03\d{0,2}(,\d{1,2})?|[\x02\x0f\x16\x1d\x1f]", "", self._topic_of(channel) or "")
+        # The daily topic says "NSFW on" (DarkClaw's switch); the old marker still counts.
+        return TOPIC_MARK in topic or bool(re.search(r"\bNSFW on\b", topic, re.I))
 
     def is_declared_adult(self, channel: str) -> bool:
         """Pre-declared in config (as opposed to toggled on) — the bridge uses

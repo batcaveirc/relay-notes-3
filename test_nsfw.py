@@ -111,8 +111,17 @@ c("a non-op cannot turn on adult mode", not any("TOPIC" in x for x in b.sent), f
 
 b = bridge(ops=("vikram",))
 b.try_nsfw_command("#room", "vikram", f"{P}nsfw on")
-c("an op turns it on and the topic gets the 18+ notice",
-  any(x.startswith("TOPIC #room") and TOPIC_MARK in x for x in b.sent), f"{b.sent}")
+# CHANGED ON PURPOSE 2026-11-29 (owner): ".nsfw on" must NOT rewrite the
+# topic — the daily topic already shows "NSFW on/off". The switch is stored.
+c("an op turns it on: the room is adult, the topic is left alone",
+  b._nsfw.room_is_adult("#room") and not any(x.startswith("TOPIC") for x in b.sent), f"{b.sent}")
+b.try_nsfw_command("#room", "vikram", f"{P}nsfw off")
+c("and off again, still without touching the topic",
+  not b._nsfw.room_is_adult("#room") and not any(x.startswith("TOPIC") for x in b.sent), f"{b.sent}")
+b = bridge(ops=()); b._topics["#room"] = "\x02The BatCave\x02 ✦ 30 Nov ✦ NSFW on ✦ ,help"
+c("the daily topic's 'NSFW on' makes the room adult for her too", b._nsfw.room_is_adult("#room"))
+b._topics["#room"] = "The BatCave ✦ 30 Nov ✦ NSFW off ✦ ,help"
+c("…and 'NSFW off' does not", not b._nsfw.room_is_adult("#room"))
 
 b = bridge(ops=("vikram",))
 # opt in, adult room via topic, then an action goes to the room
