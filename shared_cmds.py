@@ -300,7 +300,8 @@ class SharedCommands:
                 f"by myself. {p}ai on #room lets me talk (and relay) in another room, {p}ai off #room "
                 f"silences it again — works from anywhere. {p}mod on|off #room moderates one room. "
                 f"{p}nsfw on|off makes a room adult (uncensored models there). DarkClaw's !!aicheck "
-                f"shows what every AI key has left today."
+                f"shows what every AI key has left today. While you are away (no Vikram/Vampire in the "
+                f"room) and DarkClaw is not here either, I answer anyone who mentions you."
             )
         if sub in ("irc", "bridge"):
             # $to matters most here. Two IRC rooms feed one Discord channel, so

@@ -78,6 +78,9 @@ _FLOOD_MAX_WAIT      = 300.0  # seconds; past this the bot has been offline long
 
 _NICK_RECLAIM_SECS = 60      # how often to check we still hold our own nick
 _MEMORY_COOLDOWN = 8         # seconds between one person's history commands
+_AWAY_NOTE = ("Vikram runs this room and is not here right now; the person is talking about him. "
+              "Answer them like his old friend would: he is away for now, and keep them company — "
+              "chat, ask them something. Never say when he will be back unless you know.")
 _RECENT_LINES = 25           # live tail kept per room for grounding the AI
 # Phase 3: per-user memory of what people have said in #batcave recently,
 # used to inject "you remember X said Y" into AI replies. Smaller than the
@@ -1093,7 +1096,27 @@ class IRCBridge:
         t.daemon = True
         t.start()
 
-    def ask_luna(self, irc_ch: str, nick: str, prompt: str) -> bool:
+    def _owner_away_mention(self, irc_ch: str, nick: str, message: str) -> bool:
+        """A line in the main room that mentions the owner, while no owner nick
+        and no DarkClaw is present; at most once every 2 minutes."""
+        from shared_cmds import OWNERS_IRC
+        if irc_ch.lower() != self._main_room() or not OWNERS_IRC or nick.lower() in OWNERS_IRC:
+            return False
+        if self.is_one_of_ours(nick):
+            return False
+        here = {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(irc_ch)}
+        if here & set(OWNERS_IRC) or self._dj_in(irc_ch):
+            return False
+        low = message.lower()
+        if not any(re.search(rf"\b{re.escape(o)}\b", low) for o in OWNERS_IRC):
+            return False
+        now = time.time()
+        if now - getattr(self, "_away_last", 0.0) < 120:
+            return False
+        self._away_last = now
+        return True
+
+    def ask_luna(self, irc_ch: str, nick: str, prompt: str, note: str = "") -> bool:
         """Answer someone in the channel, using the Discord loop for the call.
 
         The IRC reader runs in its own thread and the AI call is async, so the
@@ -1188,7 +1211,7 @@ class IRCBridge:
             ask_text = re.sub(rf"^\s*(?:{mine})\s*[:,]?\s*", "", prompt, flags=re.I).strip() or prompt
             fut = asyncio.run_coroutine_threadsafe(
                 ask(ask_text, context=context, me=self._nick,
-                    adult=self._nsfw.room_is_adult(irc_ch)), self.loop)
+                    adult=self._nsfw.room_is_adult(irc_ch), note=note), self.loop)
             fut.add_done_callback(_done)
             return True
         except Exception as e:  # noqa: BLE001
@@ -2574,6 +2597,12 @@ class IRCBridge:
                 if asked or spoken_to:
                     prompt = message[len(config.PREFIX) + 3:] if asked else message
                     if self.ask_luna(target, nick, prompt):
+                        return
+                elif self._owner_away_mention(target, nick, message):
+                    # Owner away (owner, 2026-11-29): someone mentions Vikram while
+                    # he is not here and DarkClaw is not either — answer them like
+                    # his friend covering for him. DarkClaw does this when present.
+                    if self.ask_luna(target, nick, message, note=_AWAY_NOTE):
                         return
 
                 # Luna's own commands ($ping, $roll, $weather …). Runs before

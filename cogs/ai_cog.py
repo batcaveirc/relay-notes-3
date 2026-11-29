@@ -394,7 +394,7 @@ async def _adult(session: aiohttp.ClientSession, url: str, key: str, model: str,
 
 
 async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "",
-              adult: bool = False) -> str:
+              adult: bool = False, note: str = "") -> str:
     """Return Luna's reply, or a plain-language reason it could not answer.
 
     `me` is Luna's CURRENT nick (she rotates, so it is often not "Luna"). Without
@@ -419,7 +419,8 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
 
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT + "\n" + moods.line()
-         + identity + (ADULT_NOTE if adult else "") + _context_note(context)},
+         + identity + (ADULT_NOTE if adult else "") + (f"\n{note}" if note else "")
+         + _context_note(context)},
         {"role": "user", "content": prompt[:1500]},
     ]
 
