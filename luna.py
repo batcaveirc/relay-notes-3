@@ -453,6 +453,39 @@ def _install_signal_handlers() -> None:
             pass          # not the main thread / unsupported platform
 
 
+def _install_planned_handover() -> None:
+    """Hand over BEFORE the job's 350-minute limit (2026-11-30).
+
+    The hand-off in _bye() depended on GitHub's SIGTERM. On 2026-11-30 the run
+    was killed at the limit with no signal handled ("Terminate orphan process:
+    python", no [self-restart] line), no successor was requested, and the
+    throttled cron left Andromeda offline for 30+ minutes. So leave on our own
+    clock: ask for the successor (it queues behind this run), QUIT, exit.
+    """
+    import threading
+    import time
+    minutes = float(os.getenv("HANDOVER_MIN") or 335)
+    if not os.getenv("GITHUB_ACTIONS") or minutes <= 0:
+        return
+
+    def _go():
+        print(f"[luna] planned handover after {minutes:.0f} min — successor, then quit.", flush=True)
+        try:
+            _dispatch_successor("planned-handover")
+        except Exception as e:  # noqa: BLE001
+            print(f"[luna] dispatch error: {e}", flush=True)
+        try:
+            bridge.quit()
+        except Exception as e:  # noqa: BLE001
+            print(f"[luna] quit error: {e}", flush=True)
+        time.sleep(2)
+        os._exit(0)
+
+    t = threading.Timer(minutes * 60, _go)
+    t.daemon = True
+    t.start()
+
+
 def _install_crash_recorders() -> None:
     """Protect against the exact failure mode we hit 2026-10-06: Luna run
     FAILED at 3h5m, GitHub purged the log blob before I could read it, and
@@ -488,6 +521,7 @@ if __name__ == "__main__":
 
     _install_crash_recorders()
     _install_signal_handlers()
+    _install_planned_handover()
 
     # ── Single-instance lock — prevents duplicate Luna processes ──────────
     try:
