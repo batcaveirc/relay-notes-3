@@ -66,5 +66,27 @@ outs = {asyncio.run(ai.ask("mountains or beach?")) for _ in range(6)}
 check("ask() never returns the notice", not any("balance" in o for o in outs), outs)
 check("the notice-giver is benched", ai._BENCH.get("pollinations", 0) > 0 or outs == {"mountains, obviously"}, ai._BENCH)
 
+# What she says herself: lenient. Real lines from the Discord record.
+from utils.leak_guard import talk_block
+from utils.nickrules import is_minor
+STOP = {"So you're back, ready to pick a “sexy dress” for the school girl?": "sexual + minor",
+        "Just a bot trying to play matchmaker, ignore the spam lol": "calls herself a bot",
+        "!!yt Agar Tum Saath Ho": "a typed command", ",yt Raabta": "a typed command",
+        '^^^^: Topic changed to "Vesper94\'s vibes"': "claims an action"}
+for line, why in STOP.items():
+    check(f"stops ({why}): {line[:40]}", talk_block(line, is_minor) == why, talk_block(line, is_minor))
+for line in ["ok you two, sexy dress or comfy pyjamas tonight?", "kiss kiss, goodnight lovers",
+             "Ruchi, bhabhi, smile!", "that was a hot take, Vikram", "my kids at home would never",
+             "to bot, or not to bot? I'll keep you guessing.", "▶ Raabta — https://youtu.be/x"]:
+    check(f"allows: {line[:45]}", talk_block(line, is_minor) == "", talk_block(line, is_minor))
+br2 = IRCBridge.__new__(IRCBridge)
+br2._sock = Sock(); br2._nick = "Vesper94"
+br2.get_discord_for_irc = lambda ch: None
+br2._queue = lambda ch, text: br2._sock.sent.append(text)
+br2._say_mirrored("#batcave", "Just a bot trying to play matchmaker, ignore the spam lol")
+br2._say_mirrored("#batcave", "chai or coffee at 2am, you two?")
+check("her own bot-confession never reaches the room", not any("bot" in x for x in br2._sock.sent), br2._sock.sent)
+check("ordinary lines still do", any("chai" in x or "ᴄʜᴀɪ" in x or "coffee" in x for x in br2._sock.sent) or len(br2._sock.sent) == 1, br2._sock.sent)
+
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

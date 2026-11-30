@@ -7,7 +7,9 @@ Runs in a background thread.  Messages flow both ways:
 Discord commands (~prefix) are suppressed from IRC relay.
 """
 
-from utils.leak_guard import line_leak
+from utils.leak_guard import line_leak, talk_block
+from utils.mood import Mood
+from utils.nickrules import is_minor
 import asyncio
 import os
 import pathlib
@@ -360,17 +362,18 @@ class IRCBridge:
             prefixed=lambda ch, n: bool(re.search(
                 r"[~&@%+]", self._prefixes.get(f"{ch.lower()}|{n.lower()}", "") or "")),
             invite=lambda n, ch: self._paced_invite(n, ch),
+            play=lambda ch, song: self._trust_send("play", {"c": ch, "q": song}),
         )
-        # On from login (owner, 2026-11-29), in her main room. LUNA_HOST_ROOMS
-        # names other rooms, or "off" keeps it off until .host on.
+        # OFF at login since 2026-11-30 (owner: "keep the host mode off from now
+        # on turn it on randomly if you feel like"). Her mood (utils/mood.py)
+        # picks the spells, in her main room. LUNA_HOST_ROOMS=off: never.
         _raw_rooms = os.getenv("LUNA_HOST_ROOMS", "").strip()
-        _start = ([] if _raw_rooms.lower() in ("off", "none", "0", "no")
-                  else [x.strip() for x in _raw_rooms.split(",") if x.strip()]
-                  or [c.strip() for c in config.IRC_CHANNEL.split(",") if c.strip()][:1])
-        for _r in _start:
-            self._host.on(_r, os.getenv("LUNA_HOST_SOURCE", "#allindiachat.com"))
-        if _start:
-            print(f"[host] host mode on at login in {', '.join(_start)}", flush=True)
+        self._mood_hosts = _raw_rooms.lower() not in ("off", "none", "0", "no")
+        self._mood_room = ([x.strip() for x in _raw_rooms.split(",") if x.strip()] if self._mood_hosts else []) \
+            or [c.strip() for c in config.IRC_CHANNEL.split(",") if c.strip()][:1] or [""]
+        self._mood_room = self._mood_room[0]
+        self._mood = Mood(log=lambda t: print(t, flush=True))
+        print("[host] host mode off at login — she hosts when she feels like it", flush=True)
         # ── Phase 2+3: per-user memory + inter-bot teamwork ────────────────
         # Each bot keeps its own view (both see every #batcave line anyway).
         # Memory of #batcave only; TTL and caps keep RAM bounded.
@@ -1366,6 +1369,8 @@ class IRCBridge:
             for i, r in enumerate(missing):
                 threading.Timer(2.0 * i, lambda r=r: self._raw(f"JOIN {r}")).start()
             self._host.on(irc_ch, source)
+            if irc_ch.lower() == (self._mood_room or "").lower():
+                self._mood.manual(True)
             self._notice(nick, f"Host mode ON in {irc_ch}: I greet newcomers, break quiet moments with an "
                                "icebreaker, ask DarkClaw for a song every half hour or so while people talk, "
                                "and stay quiet while the chat flows. "
@@ -1376,6 +1381,8 @@ class IRCBridge:
             print(f"[host] {nick} turned host mode on in {irc_ch}", flush=True)
         elif sub == "off":
             self._host.off(irc_ch)
+            if irc_ch.lower() == (self._mood_room or "").lower():
+                self._mood.manual(False)
             self._notice(nick, f"Host mode OFF in {irc_ch}.")
             print(f"[host] {nick} turned host mode off in {irc_ch}", flush=True)
         else:
@@ -1399,11 +1406,17 @@ class IRCBridge:
             self._raw(f"JOIN {room}")
 
     def _paced_invite(self, nick: str, chan: str) -> None:
-        """INVITE, 1.5s apart. A batch of 15 sent at once would trip the
-        10-lines/sec flood shield in _raw and most of it would be dropped."""
+        """INVITE, one every HOST_INVITE_GAP_SEC (default 20s). 1.5s apart was
+        safe for the server but not for the room: invite-notify shows every
+        INVITE to the ops, and 15 in 21 seconds (Nightjar14, 2026-11-30 18:25)
+        flooded their screens. Same spacing as DarkClaw (INVITE_GAP_SEC)."""
         now = time.time()
+        gap = max(1.5, float(os.getenv("HOST_INVITE_GAP_SEC", "20") or 20))
         at = max(now, getattr(self, "_invite_next_at", 0.0))
-        self._invite_next_at = at + 1.5
+        if at - now > 40 * gap:
+            print(f"[host] invite queue full — skipped {nick}", flush=True)
+            return
+        self._invite_next_at = at + gap
         threading.Timer(at - now, lambda: self._raw(f"INVITE {nick} {chan}")).start()
 
     def _dj_in(self, irc_ch: str) -> str:
@@ -2012,9 +2025,21 @@ class IRCBridge:
         """
         # The owner's fonts and a colour on IRC (utils/style.py, as DarkClaw);
         # Discord gets the same letters without IRC colour codes.
+        # What she says herself: lenient (adult talk passes); only sexual+minor,
+        # "I'm a bot", typed commands and invented actions stop (leak_guard).
+        why = talk_block(text, minor_nick=is_minor)
+        if why:
+            seen = self.__dict__.setdefault("_talk_logged", {})
+            if time.time() - seen.get(why, 0) > 60:
+                seen[why] = time.time()
+                print(f"[talk] dropped her own line ({why}): {text[:90]}", flush=True)
+            return
         styled = text
+        # Fonts on SOME lines (FONT_CHANCE, default 0.3): half of everything the
+        # bots said was in a fancy font, which no person in the room does.
         if os.getenv("STYLE_LINES", "on").lower() not in ("0", "off", "no", "false") \
-                and not re.search(r"[\x02\x03\x1d\x1f]", text):
+                and not re.search(r"[\x02\x03\x1d\x1f]", text) \
+                and random.random() < float(os.getenv("FONT_CHANCE", "0.3") or 0.3):
             try:
                 styled = style_line(text, names=list(self.get_channel_nicks(irc_channel)))
             except Exception:  # noqa: BLE001
@@ -2303,6 +2328,11 @@ class IRCBridge:
             self._rotation_tick()
             # .host decides at most once a minute (gated inside Host.tick).
             try:
+                flip = self._mood.tick()
+                if flip == "on" and self._mood_hosts and self._mood_room:
+                    self._host.on(self._mood_room, os.getenv("LUNA_HOST_SOURCE", "#allindiachat.com"))
+                elif flip == "off" and self._mood_room:
+                    self._host.off(self._mood_room)
                 self._host_join_sources()
                 self._host.tick()
             except Exception as e:  # noqa: BLE001

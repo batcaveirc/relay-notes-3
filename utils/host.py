@@ -4,8 +4,8 @@ Same behaviour as DarkClaw's ,host (batcave-vampire host.js), with one
 addition and one omission:
 
   + every 20-35 minutes, while people are actually talking, she asks DarkClaw
-    to put a song on: she says ",yt <song>" in the room and DarkClaw answers
-    with the YouTube link, so the room hears it from both of them.
+    to put a song on: she asks DarkClaw over the bot bus (::play) and DarkClaw
+    posts the YouTube link. (It used to be a ",yt <song>" typed in the room.)
   + she invites from #allindiachat.com (LUNA_HOST_SOURCE), or from the room
     named in ".host on #room", into the room
     she is hosting. Never from her home, shadow or trust rooms — inviting out of
@@ -125,8 +125,12 @@ class Host:
 
     def __init__(self, say, is_ours, me, dj_in, ai=None, log=print,
                  now=time.time, rnd=random.random, ai_per_hour=AI_PER_HOUR,
-                 members=None, prefixed=None, invite=None, is_owner=None):
+                 members=None, prefixed=None, invite=None, is_owner=None, play=None):
         self.say, self.is_ours, self.me, self.dj_in = say, is_ours, me, dj_in
+        # play(chan, song) asks DarkClaw for the song over the bot bus, so the
+        # room sees the link and not a typed ",yt …" (2026-11-30: 42 commands
+        # typed by the bots themselves read as machinery). None: say it.
+        self.play = play
         # members(chan) -> nicks present; prefixed(chan, nick) -> holds any
         # status there; invite(nick, chan) sends the INVITE.
         self.members = members or (lambda ch: [])
@@ -385,7 +389,10 @@ class Host:
             s["songs"].append(song)
             s["last_song"], s["song_gap"] = t, self._song_gap()
             s["played"] += 1
-            self._emit(s, f",yt {song}")
+            if self.play:
+                self.play(s["chan"], song)
+            else:
+                self._emit(s, f",yt {song}")
             self.log(f"[host] {chan}: asked {dj} for '{song}'")
 
     def _here(self, chan: str) -> set:
@@ -437,7 +444,7 @@ class Host:
                   + (f" and get them talking with {other} (name both): a fresh, personal question for "
                      f"the two of them, or a hook from the recent chat." if other
                      else ", and ask them something fresh and personal.")
-                  + " Under 25 words. No explanation. Only mention things that are IN the recent lines — "
+                  + " Under 16 words. No explanation. Only mention things that are IN the recent lines — "
                     "never invent what anyone said, posted or did." + self._dont_repeat())
         first = re.split(r",| and ", who)[0].strip()
         s["busy"] = True
@@ -475,7 +482,7 @@ class Host:
         prompt = (opening +
                   f"Say ONE short, casual line, like a friendly regular would, that gets {a} and {b} "
                   f"talking to EACH OTHER — a fresh, specific question or a playful observation (use "
-                  f"something either said if you can). Name both. Under 22 words. No greeting, no "
+                  f"something either said if you can). Name both. Under 14 words. No greeting, no "
                   f"explanation. Only mention things that are IN the recent lines — never invent what "
                   f"anyone said, posted or did." + self._dont_repeat())
         s["busy"] = True

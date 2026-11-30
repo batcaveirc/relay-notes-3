@@ -1,4 +1,6 @@
 """Andromeda's own lines reach Discord (owner, 2026-11-29); relayed ones don't echo."""
+import os
+os.environ['FONT_CHANCE'] = '1'   # this file tests the styling itself; live it is 0.3
 import threading
 from utils import irc_bridge as ib
 from utils.irc_bridge import IRCBridge
@@ -32,7 +34,10 @@ c("and shown in the bridged Discord channel, labelled with her nick, without IRC
   and "\x03" not in posted[0][1] and "\x02" not in posted[0][1], repr(posted))
 b._send_q.clear(); posted.clear()
 b._say_mirrored("#batcave", ",yt Perfect Ed Sheeran")
-c("a command goes out exactly as typed", [t for _, t, _v in b._send_q] == [",yt Perfect Ed Sheeran"], repr(b._send_q))
+# Changed on purpose 2026-11-30: the bots typed 42 commands into the room in
+# two weeks, which reads as machinery. A command-shaped line from her is not
+# said at all now; songs go to DarkClaw over the bot bus (::play).
+c("a command she would have typed is not said in the room", [t for _, t, _v in b._send_q] == [], repr(b._send_q))
 posted.clear(); b._say_mirrored("#notbridged", "x")
 c("a room with no Discord channel is not mirrored", not posted, str(posted))
 posted.clear(); b._queue("#batcave", "<someone on discord> hello")

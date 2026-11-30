@@ -76,3 +76,27 @@ def line_leak(line, is_owner=lambda n: False) -> str:
     if re.match(r"^::\w+", text):          # partner-bot bookkeeping
         return ""
     return leak_reason(text)
+
+
+# ── What she SAYS (owner, 2026-11-30: "the rooms are nsfw so be lenient ...
+# stop only the absolute necessary things"). Port of DarkClaw leakguard.js
+# talkBlock — keep the two in step. Adult talk is allowed; only these stop:
+# sexual next to minor, saying she is a bot, a typed command, an invented action.
+_MINOR = re.compile(r"\b(school ?girls?|school ?boys?|school ki|schoolgirl|teen(ager|agers|s)?|under ?age(d)?|minors?|child(ren)?|kids?|little girls?|chhoti (ladki|bachi)|bach?ch?i|nabalig|lolita|loli|jail ?bait|1[0-7] ?(yo|y/o|yrs?|years? old|saal)|class (5|6|7|8|9|10|11|12)(th)?)\b", re.I)
+_SEXUAL = re.compile(r"\b(sex\w*|nude\w*|naked|horny|kiss\w*|bed|fuck\w*|chod\w*|chud\w*|boobs?|tits?|ass|dick|cock|pussy|lund|cho+t|chut|rape\w*|seduc\w*|kinky|porn\w*|arous\w*|moan\w*|lingerie|strip\w*|hot(tie)?|naughty|bang\w*|thigh\w*|lust\w*)\b", re.I)
+_SELF_BOT = re.compile(r"\b(i'?m|i am|just|only|me,? (a|an|the)) ?(a |an |the )?(bot|chat ?bot|robot|ai|language model)\b|\bthe chat ?bot\b|\bas an ai\b", re.I)
+_TYPED_CMD = re.compile(r"^\s*(!!|\$\$?|,|\.)[a-z]{2,}\b", re.I)
+_FAKE_ACTION = re.compile(r"\btopic changed to\b|\bhas (kicked|banned|muted) \w+", re.I)
+
+
+def talk_block(text, minor_nick=lambda w: False) -> str:
+    t = plain(text)
+    if _SEXUAL.search(t) and (_MINOR.search(t) or any(w and minor_nick(w) for w in re.split(r"[^\w|^\-]+", t))):
+        return "sexual + minor"
+    if _SELF_BOT.search(t):
+        return "calls herself a bot"
+    if _TYPED_CMD.search(t):
+        return "a typed command"
+    if _FAKE_ACTION.search(t):
+        return "claims an action"
+    return ""

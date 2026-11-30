@@ -532,6 +532,8 @@
   "zohra"
  ],
  "unwelcome": [
+  "f2f",
+  "openminded",
   "horny",
   "slut",
   "whore",
@@ -690,6 +692,44 @@
  "underageTeen": "(^|[^a-z0-9])((f|m)[\\s_-]?1[0-7]([^0-9]|$)|1[0-7][\\s_-]?(f|m|yo|yrs?|y)|age[\\s_-]?1[0-7])|[a-z]1[0-7][\\s_-]?(f|m|yo|yrs?)([^a-z]|$)",
  "underageSingle": "(^|[^a-z0-9])((f|m)\\s?[1-9]|[1-9]\\s?(f|m|yo|yrs?|y))([^a-z0-9]|$)",
  "underageWord": "(female|girl|ladki|gurl|boy|male|ladka|kid|teen)[\\s_-]?1[0-7]([^0-9]|$)",
+ "bait": [
+  "incest",
+  "kochoda",
+  "kochodo",
+  "kochodi",
+  "kochod",
+  "behenko",
+  "behanko",
+  "bhabhiko",
+  "momchut",
+  "momsex",
+  "sawmom",
+  "momfuck",
+  "mdrchod",
+  "didichut",
+  "titechoot",
+  "chooot",
+  "muslimbull",
+  "muslimlund",
+  "hinduslave",
+  "muslimslave",
+  "muslimhater",
+  "hinduhater",
+  "submissivehindu",
+  "mardforhindu",
+  "bullformom",
+  "brahminslave",
+  "callgirl",
+  "sexservice",
+  "sexchat",
+  "sexjob",
+  "femaleslave",
+  "fslave",
+  "wantfforsex",
+  "forsex",
+  "sperminator",
+  "gandkadeewana"
+ ],
  "probes": {
   "aditi": {
    "fem": true,
@@ -2697,6 +2737,50 @@
   },
   "Luna1": {
    "fem": true,
+   "bad": false
+  },
+  "Boss_ki_MOM_ko_choda": {
+   "fem": false,
+   "bad": true
+  },
+  "anamika-incst": {
+   "fem": true,
+   "bad": true
+  },
+  "GIRL-SEX-SERVICE-JOB-OPEN": {
+   "fem": true,
+   "bad": true
+  },
+  "muslimbullformoms": {
+   "fem": false,
+   "bad": true
+  },
+  "DidisTiteCh00t": {
+   "fem": true,
+   "bad": true
+  },
+  "Sushma24_f2f": {
+   "fem": true,
+   "bad": true
+  },
+  "F-40-Open-minded": {
+   "fem": true,
+   "bad": true
+  },
+  "Gandi_ladki": {
+   "fem": true,
+   "bad": false
+  },
+  "Hindustani": {
+   "fem": false,
+   "bad": false
+  },
+  "Callie": {
+   "fem": false,
+   "bad": false
+  },
+  "Momina": {
+   "fem": false,
    "bad": false
   }
  }

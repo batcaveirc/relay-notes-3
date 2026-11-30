@@ -27,6 +27,23 @@ FEM_MARK = re.compile(_R["femMark"], re.I)
 UNDERAGE_TEEN = re.compile(_R["underageTeen"], re.I)
 UNDERAGE_SINGLE = re.compile(_R["underageSingle"], re.I)
 UNDERAGE_WORD = re.compile(_R.get("underageWord", r"$^"), re.I)
+BAIT: list[str] = _R.get("bait", [])     # DarkClaw roomguard.js NICK_BAIT
+
+
+def fold_nick(nick: str) -> str:
+    """roomguard.js foldNick: leetspeak back to letters, separators and digits out."""
+    s = str(nick or "").lower()
+    s = s.replace("0", "o").replace("3", "e")
+    s = re.sub(r"[1!|]", "i", s)
+    s = re.sub(r"[5$]", "s", s)
+    return re.sub(r"[^a-z]", "", s)
+
+
+def nick_bait(nick: str) -> str:
+    f = fold_nick(nick)
+    if f.endswith("incst"):
+        return "incst"
+    return next((w for w in BAIT if w in f), "")
 
 
 def nick_tokens(nick: str) -> list[str]:
@@ -58,7 +75,7 @@ def is_minor(nick: str) -> bool:
 
 def unwelcome(nick: str) -> bool:
     s = str(nick or "")
-    if is_minor(s):
+    if is_minor(s) or nick_bait(s):
         return True
     tok = nick_tokens(s)
     if any(t in SOLICIT for t in tok):
