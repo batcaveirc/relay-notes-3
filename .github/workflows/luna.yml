@@ -45,6 +45,8 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+      - name: Make sure ffmpeg is there (voice clips are posted as mp3)
+        run: command -v ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
       - name: Install dependencies
         run: pip install --disable-pip-version-check -r requirements.txt
       - name: Run Luna

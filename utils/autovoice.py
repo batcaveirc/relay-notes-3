@@ -89,21 +89,12 @@ class AutoVoice:
 
 
 async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str:
-    """Temporary hosts in order; one refusing GitHub's servers must not kill it."""
+    """Temporary hosts in order; one refusing GitHub's servers must not kill it.
+    litterbox/catbox first: they serve the file inline so audio plays in the
+    browser; tmpfiles' /dl/ link downloads instead."""
     errs = []
-    try:
-        form = aiohttp.FormData()
-        form.add_field("file", data, filename=name)
-        async with session.post("https://tmpfiles.org/api/v1/upload", data=form) as r:
-            j = await r.json(content_type=None) if r.status == 200 else {}
-            u = (j.get("data") or {}).get("url", "")
-            if u:
-                return u.replace("://tmpfiles.org/", "://tmpfiles.org/dl/")
-            errs.append(f"tmpfiles HTTP {r.status}")
-    except Exception as e:  # noqa: BLE001
-        errs.append(f"tmpfiles {e}")
-    for url, extra in (("https://catbox.moe/user/api.php", {}),
-                       ("https://litterbox.catbox.moe/resources/internals/api.php", {"time": "72h"})):
+    for url, extra in (("https://litterbox.catbox.moe/resources/internals/api.php", {"time": "72h"}),
+                       ("https://catbox.moe/user/api.php", {})):
         try:
             form = aiohttp.FormData()
             form.add_field("reqtype", "fileupload")
@@ -117,6 +108,17 @@ async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str
                 errs.append(f"{url.split('/')[2]} HTTP {r.status}")
         except Exception as e:  # noqa: BLE001
             errs.append(f"{url.split('/')[2]} {e}")
+    try:
+        form = aiohttp.FormData()
+        form.add_field("file", data, filename=name)
+        async with session.post("https://tmpfiles.org/api/v1/upload", data=form) as r:
+            j = await r.json(content_type=None) if r.status == 200 else {}
+            u = (j.get("data") or {}).get("url", "")
+            if u:
+                return u.replace("://tmpfiles.org/", "://tmpfiles.org/dl/")
+            errs.append(f"tmpfiles HTTP {r.status}")
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"tmpfiles {e}")
     raise RuntimeError("every upload host refused — " + "; ".join(errs))
 
 
@@ -143,7 +145,33 @@ async def make_clip(text: str) -> str:
             raise RuntimeError("Groq voice refused on every key — " + " | ".join(errs))
         if len(data) < 100:
             raise RuntimeError("Groq returned no audio")
+        # Owner 2026-11-30: a .wav link only offers a download; .mp3 plays.
+        # Orpheus only speaks WAV, so convert; post the wav only if that fails.
+        try:
+            return await _upload(s, await to_mp3(data), "voice.mp3")
+        except Mp3Error as e:
+            print(f"[voice] mp3 conversion failed, posting wav: {e}", flush=True)
         return await _upload(s, data, "voice.wav")
+
+
+class Mp3Error(RuntimeError):
+    pass
+
+
+async def to_mp3(wav: bytes) -> bytes:
+    """WAV bytes -> MP3 bytes through ffmpeg (on every GitHub runner)."""
+    import asyncio
+    try:
+        p = await asyncio.create_subprocess_exec(
+            os.getenv("FFMPEG_PATH", "ffmpeg"), "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+            "-f", "mp3", "-b:a", "96k", "pipe:1",
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    except OSError as e:
+        raise Mp3Error(str(e)) from e
+    out, err = await p.communicate(wav)
+    if p.returncode != 0 or len(out) < 100:
+        raise Mp3Error(f"ffmpeg exit {p.returncode} {err.decode(errors='replace')[:80]}")
+    return out
 
 
 def tidy(line: str, nick: str) -> str:
