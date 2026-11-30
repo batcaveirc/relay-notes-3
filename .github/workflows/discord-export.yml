@@ -1,0 +1,43 @@
+# Owner-only, read-only, on demand. See scripts/discord_export.py.
+# Output is encrypted to the public key given as input; the log holds counts only.
+name: Discord export
+on:
+  workflow_dispatch:
+    inputs:
+      pubkey:
+        description: 'RSA public key (PEM, base64-encoded) to encrypt the export to'
+        required: true
+      days:
+        description: 'How many days back'
+        default: '14'
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Export (read-only)
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          DISCORD_GUILD_ID: ${{ secrets.DISCORD_GUILD_ID }}
+          EXPORT_DAYS: ${{ inputs.days }}
+        run: python3 scripts/discord_export.py
+      - name: Encrypt to the owner's key
+        env:
+          PUBKEY: ${{ inputs.pubkey }}
+        run: |
+          echo "$PUBKEY" | base64 -d > pub.pem
+          openssl rand -out k.bin 32
+          gzip -9 export.json
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in export.json.gz -out export.enc -pass file:k.bin
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in k.bin -out k.enc
+          shred -u k.bin export.json.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: discord-export
+          path: |
+            export.enc
+            k.enc
+          retention-days: 1
