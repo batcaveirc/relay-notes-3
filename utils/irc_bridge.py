@@ -1495,15 +1495,18 @@ class IRCBridge:
         q = getattr(self, "_lookups", None)
         if not q:
             return
-        m = re.match(r"^:\S+\s+(311|314|352|401|406|315|318|369)\s+\S+\s+(.*)", line)
+        m = re.match(r"^:\S+\s+(311|314|352|401|406|315|318|369|330|307)\s+\S+\s+(.*)", line)
         if not m:
             return
         code, p = m.group(1), m.group(2).split()
         if not p:
             return
-        if code in ("311", "314") and len(p) >= 3 and p[0].lower() in q:
+        if code in ("330", "307") and p[0].lower() in q:
+            # 330 "<nick> <account> :is logged in as" / 307 ":is a registered nick"
+            q[p[0].lower()]["account"] = p[1] if code == "330" and len(p) > 1 else p[0]
+        elif code in ("311", "314") and len(p) >= 3 and p[0].lower() in q:
             e = q[p[0].lower()]
-            e["host"], e["was"] = p[2].lower(), code == "314"
+            e["host"], e["was"], e["user"] = p[2].lower(), code == "314", p[1]
             try:
                 self._identity.record(p[0], f"{p[1]}@{p[2]}")
             except Exception:  # noqa: BLE001
@@ -1530,12 +1533,12 @@ class IRCBridge:
         while time.time() < end and not any(e.get(k) for k in keys):
             await asyncio.sleep(0.2)
 
-    async def _server_identity(self, nick: str) -> tuple:
-        """(host, [other nicks on that host now], was_offline) from the server."""
+    async def _server_identity(self, nick: str) -> dict:
+        """{host, user, online: [others on that host now], was: offline?, account}."""
         if not hasattr(self, "_lookups"):
             self._lookups = {}
         k = nick.lower()
-        e = self._lookups[k] = {"host": "", "online": set(), "who": "", "was": False}
+        e = self._lookups[k] = {"host": "", "user": "", "online": set(), "who": "", "was": False, "account": ""}
         try:
             self._raw(f"WHOIS {nick}")
             await self._await_flag(e, "host", "done_whois")
@@ -1543,7 +1546,7 @@ class IRCBridge:
                 self._raw(f"WHOWAS {nick} 1")
                 await self._await_flag(e, "host", "done_whowas")
             if not e["host"]:
-                return "", [], False
+                return {"host": "", "user": "", "online": [], "was": False, "account": ""}
             # WHO on a host answers nothing for a non-operator (probed live
             # 2026-11-30), so ask WHO for each room she is in: that lists
             # everyone there with their host.
@@ -1555,28 +1558,99 @@ class IRCBridge:
             if rooms:
                 await self._await_flag(e, "who_done")
             others = sorted(n for n in e["online"] if n.lower() != k)
-            return e["host"], others, e["was"]
+            return {"host": e["host"], "user": e["user"], "online": others,
+                    "was": e["was"], "account": e["account"]}
         finally:
             self._lookups.pop(k, None)
 
-    async def _owner_find(self, cog, q: str) -> str:
+    # Owner 2026-11-30: ".find" gave a wall of log lines ("too much information,
+    # keep the important things only"), went to the room, and anyone with ops
+    # could look up a regular. Now: one short line, by NOTICE to whoever asked,
+    # and trusted / registered / whitelisted people only for owners and admins.
+    def _find_admin(self, nick: str, chan: str) -> bool:
+        from shared_cmds import is_strict_owner
+        if is_strict_owner(nick):
+            return True
+        key = f"{str(chan).lower()}|{str(nick).lower()}"
+        with self._nicks_lock:
+            pfx = self._prefixes.get(key) or ""
+        return bool(re.search(r"[~&]", pfx))      # founder or admin, not @ / %
+
+    def _find_protected(self, nick: str, user: str, host: str, account: str) -> str:
+        """Why `nick` may not be looked up by an ordinary operator, or ''."""
+        n = str(nick or "").lower()
+        if not n:
+            return ""
+        white = {x.strip().lower() for x in os.getenv("LUNA_WHITELIST_IRC", "").split(",") if x.strip()}
+        if n in white or (account and account.lower() in white):
+            return "whitelisted"
+        if self.is_trusted(n) or (account and account.lower() in self._trusted):
+            return "trusted"
+        if host:
+            ident = f"{n}!{user or '*'}@{host}".lower()
+            masks = [m.strip().lower() for m in os.getenv("TRUSTED_MASKS", "").split(",") if m.strip()]
+            if any(fnmatch(ident, m) for m in masks + [t for t in self._trusted if "@" in t]):
+                return "trusted"
+        if account:
+            return "registered"
+        return ""
+
+    def _nicks_on_host(self, host: str, exact: bool = True) -> list:
+        idx, h = self._identity, str(host or "").lower().lstrip("*!@").split("@")[-1]
+        if not h:
+            return []
+        hosts = [h] if exact else [x for x in idx.by_host if h in x][-6:]
+        seen = {}
+        for x in hosts:
+            for n, t in idx.by_host.get(x, {}).items():
+                seen[n] = max(t, seen.get(n, 0))
+        return [idx.display.get(n, n) for n in sorted(seen, key=seen.get, reverse=True)]
+
+    async def _owner_find(self, cog, q: str, asker: str = "", chan: str = "") -> str:
         q = q.strip()
-        local = self._identity.lookup(q)
-        host, extra = "", []
-        if q and not re.search(r"[.:@*/]", q):
-            host, online, was = await self._server_identity(q)
-            if host:
-                extra.append(f"server: {q} {'was last on' if was else 'is on'} {host}")
-                if online:
-                    extra.append("on that host right now: " + ", ".join(online[:10]))
-                byhost = self._identity.lookup(host)
-                if byhost and byhost not in local:
-                    extra.append("seen on it: " + byhost)
-        info = " · ".join(x for x in [local] + extra if x)
-        ans = await cog.irc_identity(host or q, info, self._joinlog_channel())
-        if not info and not ans.startswith(("Now:", "Log:")):
-            ans = f"{q} is not on the server now and I have no host for them. Text matches: {ans}"
-        return ans
+        is_host = bool(re.search(r"[.:@*/]", q))
+        srv = {"host": "", "user": "", "online": [], "was": False, "account": ""}
+        if q and not is_host:
+            srv = await self._server_identity(q)
+        host = srv["host"]
+        if not host and not is_host:                 # offline and gone from WHOWAS
+            known = self._identity.by_nick.get(q.lower(), {})
+            host = max(known, key=known.get) if known else ""
+        seen, logged_in = "", False
+        if hasattr(cog, "irc_last_seen") and not is_host:
+            seen, logged_in = await cog.irc_last_seen(q, self._joinlog_channel())
+        account = srv["account"] or ("(join log)" if logged_in else "")
+
+        # Who may see this answer.
+        if not self._find_admin(asker, chan):
+            if is_host:
+                names = self._nicks_on_host(q, exact=False)
+                why = next((w for w in (self._find_protected(x, "", "", "") for x in names) if w), "")
+            else:
+                why = self._find_protected(q, srv["user"], host, srv["account"])
+                if not why and account:
+                    why = "registered"
+            if why:
+                return f"{q} is {why} — only the owner or an admin can look them up."
+
+        if is_host:
+            names = self._nicks_on_host(q, exact=False)
+            if not names:
+                return f"I have no nicks on a host matching {q}."
+            return f"{q}: nicks seen on it — " + ", ".join(names[:12])
+
+        if not host:
+            text = await cog.irc_find(q)
+            return f"{q}: not on the server and I have no host for them. Text matches: {text}"
+        others = [n for n in dict.fromkeys(srv["online"] + self._nicks_on_host(host))
+                  if n.lower() != q.lower()]
+        status = "offline" if srv["was"] or not srv["host"] else "online"
+        reg = "registered" if account else "unregistered"
+        parts = [f"{q} ({status}, {reg}) — host {host}",
+                 "other nicks: " + (", ".join(others[:10]) if others else "none")]
+        if seen:
+            parts.append("last: " + seen)
+        return " · ".join(parts)
 
     def _say_audio(self, room: str, text: str, clip: dict) -> None:
         """A voice link the web chat plays in place: its +kiwiirc.com/fileuploader
@@ -1812,7 +1886,7 @@ class IRCBridge:
                 # hosts, other nicks, renames — from her own index across every room
                 # and from the Discord join/leave log; if that knows nothing, the
                 # ordinary text search runs as before.
-                coro = self._owner_find(cog, args)
+                coro = self._owner_find(cog, args, nick, irc_ch)
             else:
                 coro = cog.irc_find(args)
         elif cmd in ("find", "search"):
@@ -1837,10 +1911,19 @@ class IRCBridge:
                 days = max(1, min(60, int(args.split()[0])))
             coro = cog.irc_rewind(days)
 
-        return self._answer_from_discord(irc_ch, nick, coro, cmd)
+        return self._answer_from_discord(irc_ch, nick, coro, cmd,
+                                         private=cmd in ("find", "search"))
 
-    def _answer_from_discord(self, irc_ch: str, nick: str, coro, what: str) -> bool:
-        """Run a coroutine on Discord's loop, put the answer back in the room."""
+    def _answer_from_discord(self, irc_ch: str, nick: str, coro, what: str,
+                             private: bool = False) -> bool:
+        """Run a coroutine on Discord's loop, put the answer back in the room
+        (or, `private`, by NOTICE to the person who asked)."""
+        def say(text: str) -> None:
+            if private:
+                self._notice(nick, text)
+            else:
+                self._queue(irc_ch, text)
+
         def _done(fut):
             try:
                 reply = fut.result()
@@ -1848,13 +1931,13 @@ class IRCBridge:
                 # Never silent: the person is waiting and would otherwise read
                 # this as the bot being broken.
                 print(f"[irc_bridge] {what} failed: {e}")
-                self._queue(irc_ch, f"{nick}: that did not work — {str(e)[:120]}")
+                say(f"{nick}: that did not work — {str(e)[:120]}")
                 return
             if not reply:
-                self._queue(irc_ch, f"{nick}: nothing to show.")
+                say(f"{nick}: nothing to show.")
                 return
-            for line in _wrap(f"{nick}: {reply}")[:3]:
-                self._queue(irc_ch, line)
+            for line in _wrap(reply if private else f"{nick}: {reply}")[:3]:
+                say(line)
 
         try:
             fut = asyncio.run_coroutine_threadsafe(coro, self.loop)

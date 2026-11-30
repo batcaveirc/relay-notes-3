@@ -51,7 +51,7 @@ def bridge(cog=FakeCog()):
     b._notice = lambda n, m: b.noticed.append((n, m))
     b._queue = lambda ch, m: b.queued.append((ch, m))
 
-    def fake_dispatch(ch, nick, coro, what):
+    def fake_dispatch(ch, nick, coro, what, **_kw):  # private= added 2026-11-30 (.find by NOTICE)
         b.ran.append((what, asyncio.run(coro)))
         return True
     b._answer_from_discord = fake_dispatch

@@ -69,7 +69,9 @@ c("only operators get identity answers; others get the text search",
   # CHANGED ON PURPOSE 2026-11-30: operators now go through _owner_find, which
   # asks the server (WHOIS/WHOWAS) before the index and join log
   # (test_findserver.py). Still gated on is_irc_owner; others still text-search.
-  "if is_irc_owner(nick, self, irc_ch):" in src and "coro = self._owner_find(cog, args)" in src
+  # CHANGED AGAIN 2026-11-30: it is also told who asked and where, so trusted /
+  # registered / whitelisted targets can be kept for owners and admins.
+  "if is_irc_owner(nick, self, irc_ch):" in src and "coro = self._owner_find(cog, args, nick, irc_ch)" in src
   and "coro = cog.irc_find(args)" in src)
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)

@@ -253,6 +253,26 @@ class MemoryCog(commands.Cog, name="Memory"):
             return " — ".join(x for x in (f"Now: {local}" if local else "", f"Log: {hist}" if hist else "") if x)
         return await self.irc_find(needle)
 
+    async def irc_last_seen(self, nick: str, joinlog_channel) -> tuple:
+        """The newest join/leave for `nick`, short — ("joined #batcave 11m ago",
+        logged in to an account?) — or ("", False)."""
+        q = (nick or "").strip().lower()
+        if joinlog_channel is None or len(q) < 2 or re.search(r"[.:@*/]", q):
+            return "", False
+        since = datetime.now(timezone.utc) - timedelta(days=_WINDOW_DAYS)
+        try:
+            async for msg in joinlog_channel.history(limit=_SCAN, after=since, oldest_first=False):
+                for line in reversed((msg.content or "").splitlines()):
+                    flat = line.replace("`", "")
+                    m = re.search(r"(\S+) (joined|quit|left|parted|was kicked)\b(.*?)(?: — |$)", flat)
+                    if m and m.group(1).lower() == q:
+                        ago = _ago((datetime.now(timezone.utc) - msg.created_at).total_seconds()).strip()
+                        return (f"{m.group(2)}{m.group(3).rstrip()} {ago}".replace("  ", " "),
+                                " account " in flat)
+        except Exception as e:  # noqa: BLE001
+            print(f"[memory] last seen for {nick}: {e}", flush=True)
+        return "", False
+
     async def irc_stats(self) -> str:
         total, talkers, hours, rooms = await self.activity()
         if not total:

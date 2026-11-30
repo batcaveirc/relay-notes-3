@@ -25,9 +25,15 @@ SERVER = {
                    f":cloud 315 {ME} #games :End of /WHO list."],
 }
 
-def bridge():
+import threading
+
+def bridge(prefixes=None, trusted=()):
     b = IRCBridge.__new__(IRCBridge)
     b._identity = IdentityIndex()
+    b._nicks_lock = threading.Lock()
+    b._prefixes = dict(prefixes or {"#batcave|vikram": "~"})
+    b._trusted = set(trusted)
+    b._hosts = {}
     b._LOOKUP_WAIT = 1.0
     b.sent = []
     def raw(line):
@@ -45,25 +51,61 @@ class Cog:
     async def irc_find(self, needle):
         return f"0 for {needle}"
 
-b = bridge()
-ans = asyncio.run(b._owner_find(Cog(), "vikram_"))
-check("offline nick: WHOIS first, then WHOWAS", b.sent[:2] == ["WHOIS vikram_", "WHOWAS vikram_ 1"], b.sent)
-check("answers with the host from WHOWAS", f"was last on {H}" in ans, ans)
-check("lists other nicks on that host from her rooms", "megha" in ans and "rani_2" in ans, ans)
-check("does not list someone on a different host", "trishna" not in ans, ans)
-check("not a text search", not ans.startswith("0 for"), ans)
+def find(b, q, asker="Vikram"):
+    return asyncio.run(b._owner_find(Cog(), q, asker, "#batcave"))
 
 b = bridge()
-ans = asyncio.run(b._owner_find(Cog(), "megha"))
+ans = find(b, "vikram_")
+check("offline nick: WHOIS first, then WHOWAS", b.sent[:2] == ["WHOIS vikram_", "WHOWAS vikram_ 1"], b.sent)
+check("answers with the host from WHOWAS, marked offline", f"(offline, unregistered) — host {H}" in ans, ans)
+check("lists other nicks on that host from her rooms", "megha" in ans and "rani_2" in ans, ans)
+check("does not list someone on a different host", "trishna" not in ans, ans)
+check("not a text search", "Text matches" not in ans, ans)
+
+b = bridge()
+ans = find(b, "megha")
 check("online nick: WHOIS only", "WHOWAS megha 1" not in b.sent, b.sent)
-check("online: 'is on' the host", f"is on {H}" in ans, ans)
-check("others on the host, not the nick itself", "rani_2" in ans and "right now: megha" not in ans, ans)
+check("online: marked online", "(online, unregistered)" in ans, ans)
+check("others on the host, not the nick itself", "rani_2" in ans and "nicks: megha" not in ans, ans)
+# Owner 2026-11-30: "too much information ... keep the important things only".
+check("short: one line, no log dump", len(ans) < 250 and "Log:" not in ans and "Now:" not in ans, ans)
 
 SERVER["WHOIS ghost"] = [f":cloud 401 {ME} ghost :No such nick"]
 SERVER["WHOWAS ghost 1"] = [f":cloud 406 {ME} ghost :There was no such nickname"]
 b = bridge()
-ans = asyncio.run(b._owner_find(Cog(), "ghost"))
-check("unknown everywhere: says so, then text matches", ans.startswith("ghost is not on the server now"), ans)
+ans = find(b, "ghost")
+check("unknown everywhere: says so, then text matches", ans.startswith("ghost: not on the server"), ans)
+
+# Owner 2026-11-30: "noone can do this command thing on trusted register
+# whitelisted users except for owner or admins".
+SERVER["WHOIS reggie"] = [f":cloud 311 {ME} reggie webchat {H} * :real",
+                          f":cloud 330 {ME} reggie reggie :is logged in as",
+                          f":cloud 318 {ME} reggie :End of /WHOIS list."]
+ops = {"#batcave|vikram": "~", "#batcave|modguy": "@", "#batcave|admina": "&"}
+b = bridge(ops)
+ans = find(b, "reggie", "modguy")
+check("registered nick: an @ op is refused", "registered — only the owner or an admin" in ans and H not in ans, ans)
+b = bridge(ops)
+ans = find(b, "reggie", "admina")
+check("registered nick: an & admin may", f"(online, registered) — host {H}" in ans, ans)
+b = bridge(ops, trusted={"megha"})
+ans = find(b, "megha", "modguy")
+check("trusted nick: an @ op is refused", "trusted — only the owner" in ans, ans)
+b = bridge(ops)
+ans = find(b, "megha", "modguy")
+check("ordinary unregistered nick: an @ op still may", f"host {H}" in ans, ans)
+import os
+os.environ["LUNA_WHITELIST_IRC"] = "rani_2"
+b = bridge(ops)
+b._identity.record("rani_2", f"u@{H}")
+ans = asyncio.run(b._owner_find(Cog(), H[:12], "modguy", "#batcave"))
+check("host lookup that would expose a whitelisted nick: refused", "whitelisted — only the owner" in ans, ans)
+del os.environ["LUNA_WHITELIST_IRC"]
+
+# The answer goes to the asker by NOTICE, not to the room.
+src = open("utils/irc_bridge.py").read()
+check("find replies are private", 'private=cmd in ("find", "search")' in src
+      and "self._notice(nick, text)" in src)
 
 print("ALL PASS" if not fails else f"{fails} FAILED")
 raise SystemExit(1 if fails else 0)
