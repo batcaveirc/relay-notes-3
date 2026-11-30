@@ -122,8 +122,8 @@ async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str
     raise RuntimeError("every upload host refused — " + "; ".join(errs))
 
 
-async def make_clip(text: str) -> str:
-    """Groq speech for `text`, uploaded; returns the link. Raises with the reason."""
+async def make_clip(text: str) -> dict:
+    """Groq speech for `text`, uploaded; returns {url, size, type}. Raises with the reason."""
     # Every key we hold: voice needs the Orpheus terms accepted by the org that
     # OWNS the key, and keys can come from different Groq accounts.
     keys = list(dict.fromkeys(k.strip() for k in (os.getenv("GROQ_API_KEY", ""), os.getenv("GROQ_API_KEY_2", ""),
@@ -147,11 +147,42 @@ async def make_clip(text: str) -> str:
             raise RuntimeError("Groq returned no audio")
         # Owner 2026-11-30: a .wav link only offers a download; .mp3 plays.
         # Orpheus only speaks WAV, so convert; post the wav only if that fails.
+        name, typ = "voice.wav", "audio/wav"
         try:
-            return await _upload(s, await to_mp3(data), "voice.mp3")
+            data, name, typ = await to_mp3(data), "voice.mp3", "audio/mpeg"
         except Mp3Error as e:
             print(f"[voice] mp3 conversion failed, posting wav: {e}", flush=True)
-        return await _upload(s, data, "voice.wav")
+        # The room's own file service first: with the audio tag the web chat
+        # shows a player for it, the way it does for its own uploads.
+        try:
+            url = await kiwi_upload(s, data, name, typ)
+        except Exception as e:  # noqa: BLE001
+            print(f"[voice] room file service refused, using a public host: {e}", flush=True)
+            url = await _upload(s, data, name)
+        return {"url": url, "size": len(data), "type": typ}
+
+
+KIWI_FILES = os.getenv("KIWI_FILES_URL", "https://kiwiirc.hybridirc.com/files/")
+
+
+async def kiwi_upload(session: aiohttp.ClientSession, data: bytes, name: str, typ: str) -> str:
+    """tus upload to the web chat's file service (no login); returns the link."""
+    import base64
+    from urllib.parse import quote, urljoin
+    b64 = lambda v: base64.b64encode(v.encode()).decode()  # noqa: E731
+    async with session.post(KIWI_FILES, headers={
+            "Tus-Resumable": "1.0.0", "Upload-Length": str(len(data)),
+            "Upload-Metadata": f"filename {b64(name)},filetype {b64(typ)}"}) as r:
+        loc = r.headers.get("Location", "")
+        if r.status != 201 or not loc:
+            raise RuntimeError(f"kiwi files HTTP {r.status}")
+    url = urljoin(KIWI_FILES, loc)
+    async with session.patch(url, data=data, headers={
+            "Tus-Resumable": "1.0.0", "Upload-Offset": "0",
+            "Content-Type": "application/offset+octet-stream"}) as r:
+        if r.status != 204:
+            raise RuntimeError(f"kiwi files PATCH HTTP {r.status}")
+    return f"{url}/{quote(name)}"
 
 
 class Mp3Error(RuntimeError):

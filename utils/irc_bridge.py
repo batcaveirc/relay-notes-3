@@ -11,6 +11,7 @@ import asyncio
 import os
 import pathlib
 import random
+import json
 import re
 from fnmatch import fnmatch
 import socket
@@ -1451,7 +1452,7 @@ class IRCBridge:
         def done(f):
             self._autovoice.busy = False
             try:
-                line, url = f.result()
+                line, clip = f.result()
             except Exception as e:  # noqa: BLE001
                 self._autovoice.sent_to("")          # back off a whole gap, never hammer
                 if not self._autovoice.failed_logged:
@@ -1461,11 +1462,21 @@ class IRCBridge:
             if nick.lower() not in {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(room)}:
                 return                               # left while it was being made
             self._autovoice.sent_to(nick)
-            self._raw(f"PRIVMSG {room} :🔊 {nick} {url}")
+            self._say_audio(room, f"🔊 {nick} {clip['url']}", clip)
             self._autovoice.note(self._nick, "🔊", True)
             print(f"[autovoice] to {nick}: {line[:80]}", flush=True)
 
         asyncio.run_coroutine_threadsafe(run(), self.loop).add_done_callback(done)
+
+    def _say_audio(self, room: str, text: str, clip: dict) -> None:
+        """A voice link the web chat plays in place: its +kiwiirc.com/fileuploader
+        tag marks the first link as audio (all its own upload button adds).
+        Plain link when the server did not ACK message-tags."""
+        tag = ""
+        if getattr(self, "_cap_tags", False) and clip.get("type"):
+            tag = "@+kiwiirc.com/fileuploader=" + json.dumps(
+                {"size": clip.get("size", 0), "type": clip["type"]}, separators=(",", ":")) + " "
+        self._raw(f"{tag}PRIVMSG {room} :{text}")
 
     def _host_ai(self, prompt: str, done) -> None:
         """One short icebreaker line from the model, delivered to done()."""
@@ -2051,7 +2062,10 @@ class IRCBridge:
         # server-time marks replayed +H history with when it was ORIGINALLY
         # said. Without it Luna re-relays the whole backlog to Discord on every
         # six-hour restart, which is a wall of duplicated conversation.
-        self._raw("CAP REQ :server-time")
+        # message-tags (2026-11-30): lets a voice link carry the web chat's
+        # audio tag so it shows as a player. Incoming tags are parsed first thing.
+        self._cap_tags = False
+        self._raw("CAP REQ :server-time message-tags")
         self._raw("CAP END")
         # NOT rate-limited: this is registration, not a nick change — the server
         # has not acknowledged us yet, and refusing it would leave the bot unable
@@ -2141,6 +2155,19 @@ class IRCBridge:
         return when < self._connect_time - 5
 
     def _handle_line(self, line: str):
+        # Tags first: with message-tags on, nearly every line starts "@msgid=…",
+        # and a check that looks at the raw line before this would never match.
+        tags: Dict[str, str] = {}
+        if line.startswith("@"):
+            head, _, line = line.partition(" ")
+            for kv in head[1:].split(";"):
+                k, _, v = kv.partition("=")
+                if k:
+                    tags[k] = v
+        self._last_tags = tags
+        cap = re.match(r"^:\S+ CAP \S+ ACK :?(.*)", line)
+        if cap:
+            self._cap_tags = "message-tags" in cap.group(1).split()
         # An INVITE is the polite, event-driven way back into a room — the
         # opposite of clock-driven rejoin churn. Accept it only when following
         # is on, and only from someone we trust, so the bot cannot be dragged
@@ -2153,14 +2180,6 @@ class IRCBridge:
                 self.follow_add(room)
             return
 
-        tags: Dict[str, str] = {}
-        if line.startswith("@"):
-            head, _, line = line.partition(" ")
-            for kv in head[1:].split(";"):
-                k, _, v = kv.partition("=")
-                if k:
-                    tags[k] = v
-        self._last_tags = tags
         # Every nick!user@host, in every room she is in (utils/identity.py).
         try:
             idm = re.match(r"^:([^!\s]+)!(\S+)\s+(JOIN|PART|QUIT|PRIVMSG|NOTICE|NICK|KICK)\s*:?(\S*)", line)
