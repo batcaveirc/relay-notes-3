@@ -1,0 +1,23 @@
+name: Groq key probe
+# Manual only. Tries each Groq key for chat and for speech; prints the HTTP
+# status and Groq's error text, never the key.
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          for name in GROQ_API_KEY; do
+            key="${!name}"
+            if [ -z "$key" ]; then echo "$name: (empty)"; continue; fi
+            echo "== $name (length ${#key}, starts ${key:0:4})"
+            c=$(curl -s -o chat.json -w '%{http_code}' https://api.groq.com/openai/v1/chat/completions -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d '{"model":"openai/gpt-oss-20b","messages":[{"role":"user","content":"say ok"}],"max_tokens":20}')
+            echo "  chat: HTTP $c $(head -c 200 chat.json | grep -o '"message":"[^"]*"' | head -1)"
+            for v in hannah autumn; do
+              t=$(curl -s -o tts.bin -w '%{http_code}' https://api.groq.com/openai/v1/audio/speech -H "Authorization: Bearer $key" -H 'Content-Type: application/json' -d "{\"model\":\"canopylabs/orpheus-v1-english\",\"voice\":\"$v\",\"input\":\"ok\",\"response_format\":\"wav\"}")
+              if [ "$t" = 200 ]; then echo "  speech ($v): HTTP 200, $(wc -c < tts.bin) bytes"; else echo "  speech ($v): HTTP $t $(head -c 300 tts.bin)"; fi
+            done
+          done
