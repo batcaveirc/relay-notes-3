@@ -136,6 +136,10 @@ _TRUST_END = re.compile(r"End of .* FLAGS listing", re.I)
 # bot is broken", which is worse than the flood these numbers were guarding
 # against. Short enough to hold a conversation, long enough to stop a wall.
 _AI_COOLDOWN      = 4        # seconds between AI replies to one person
+_TOLD_TO_STOP = re.compile(r"\b(stop (talking|replying|texting)|shut ?up|stfu|chup( kar| ho)?|leave me alone|go away|"
+                           r"don'?t (talk|reply) to me|bas kar|band kar)\b", re.I)
+_ACK_ONLY = re.compile(r"^\s*(ok(ay)?|k+|kk|hm+|lol+|haha+|hehe+|nice|cool|i'?m good|good|fine|same|yes|yeah|ya+|no|"
+                       r"nah|thanks|thx|ty|acha|accha|theek( hai)?)\s*[.!😄😂🙂❤️]*\s*$", re.I)
 _AI_CHANNEL_GAP   = 2        # seconds between AI replies in a channel
 
 # Per-person AI allowance (owner, 2026-10-18: "dont let users over use the ai
@@ -1139,7 +1143,8 @@ class IRCBridge:
         cur = list(self._recent.get(irc_ch.lower(), ()))
         mark = c[2] if len(c) > 2 else None
         idx = next((i for i in range(len(cur) - 1, -1, -1) if cur[i] is mark), -1)
-        if any(self.is_one_of_ours(w) for w, _ in (cur[idx + 1:] if idx >= 0 else [])):
+        mine = (self._nick or "").lower()
+        if any(str(w).lower() != mine and self.is_one_of_ours(w) for w, _ in (cur[idx + 1:] if idx >= 0 else [])):
             return False
         words = {w for w in re.split(r"[^a-z0-9_^|\-]+", message.lower()) if len(w) >= 3}
         me = (self._nick or "").lower()
@@ -1212,8 +1217,14 @@ class IRCBridge:
 
         snap = list(self._recent.get(irc_ch.lower(), ()))
         last_seen = snap[-1] if snap else None
+        pending = self.__dict__.setdefault("_pending", set())
+        if nick.lower() in pending:
+            return False            # one answer at a time per person
+        pending.add(nick.lower())
+        threading.Timer(20.0, lambda: pending.discard(nick.lower())).start()
 
         def _done(fut):
+            pending.discard(nick.lower())
             try:
                 reply = fut.result()
             except Exception as e:  # noqa: BLE001
@@ -1239,7 +1250,9 @@ class IRCBridge:
                 cur = list(self._recent.get(irc_ch.lower(), ()))
                 idx = next((i for i in range(len(cur) - 1, -1, -1) if cur[i] is last_seen), -1)
                 since = cur[idx + 1:] if last_seen is not None and idx >= 0 else cur
-                others_spoke = any(str(w).lower() != nick.lower() and not self.is_one_of_ours(w) for w, _ in since)
+                mine = (self._nick or "").lower()
+                others_spoke = any(str(w).lower() not in (nick.lower(), mine) and not self.is_one_of_ours(w)
+                                   for w, _ in since)
                 named = bool(chunks) and nick.lower() in chunks[0][:40].lower()
                 for i, ch in enumerate(chunks):
                     lead = i == 0 and others_spoke and not named
@@ -2079,6 +2092,14 @@ class IRCBridge:
             except Exception:  # noqa: BLE001
                 styled = text
         self._queue(irc_channel, styled)
+        # Her own line goes into the room history she reads, so she knows what
+        # she said ("I don't remember exactly what I said about the moon" —
+        # live 2026-11-30: IRC never echoes our own lines back).
+        try:
+            self._recent.setdefault(irc_channel.lower(), deque(maxlen=_RECENT_LINES)).append(
+                (self._nick or config.IRC_NICK, plain_text(styled)))
+        except Exception:  # noqa: BLE001
+            pass
         try:
             disc_ch = self.get_discord_for_irc(irc_channel)
             if disc_ch is not None and relay_state.is_enabled(RELAY_TO_DISCORD):
@@ -2939,7 +2960,21 @@ class IRCBridge:
                 # A conversation carries on without her name in every line
                 # (owner, 2026-11-30: "hi umbra9" -> "how will we do that" went
                 # unanswered until he said her name again).
-                follow_up = not (asked or spoken_to) and self._in_convo(target, nick, message)
+                # Told to stop, she stops (live 2026-11-30: "stop talking to me
+                # now" and she carried on): no reply, no follow-ups for 30 min
+                # unless they call her by name again.
+                hush = self.__dict__.setdefault("_hushed", {})
+                if (spoken_to or self._in_convo(target, nick, message)) and _TOLD_TO_STOP.search(message):
+                    hush[nick.lower()] = time.time()
+                    getattr(self, "_convo", {}).pop(nick.lower(), None)
+                    print(f"[irc_bridge] {nick} told me to stop — going quiet with them", flush=True)
+                    return
+                if spoken_to:
+                    hush.pop(nick.lower(), None)
+                follow_up = (not (asked or spoken_to) and self._in_convo(target, nick, message)
+                             and time.time() - hush.get(nick.lower(), 0) > 1800
+                             and not _ACK_ONLY.match(message)
+                             and nick.lower() not in getattr(self, "_pending", set()))
                 if follow_up:
                     print(f"[irc_bridge] {nick} is still talking to me — answering without my name", flush=True)
                 if asked or spoken_to or follow_up:

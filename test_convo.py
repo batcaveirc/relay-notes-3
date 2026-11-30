@@ -52,5 +52,15 @@ check("and nobody else spoke, so no name in front", said[-1] == "we wing it, obv
 check("a line that turns to someone else is not hers", not b._in_convo("#batcave", "Vikram", "ridhima what do you think"))
 human("Claire24", "Hey Vikram! How's it going?")
 check("once DarkClaw answers him, the conversation moved on", not b._in_convo("#batcave", "Vikram", "all good you"))
+# Her own lines are in the history she reads (she "didn't remember" the moon line).
+b._queue = lambda ch, text: None
+b.get_discord_for_irc = lambda ch: None
+IRCBridge._say_mirrored(b, "#batcave", "honestly no idea, but I am in")
+check("her own line goes into the room history she reads",
+      ("Umbra9", "honestly no idea, but I am in") in list(b._recent["#batcave"]), list(b._recent["#batcave"]))
+import utils.irc_bridge as ib
+check("'stop talking to me now' is recognised", bool(ib._TOLD_TO_STOP.search("stop talking to me now")))
+check("'im good' is an acknowledgement, not a question for her", bool(ib._ACK_ONLY.match("im good")))
+check("'how will we do that' is not", not ib._ACK_ONLY.match("how will we do that"))
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)
