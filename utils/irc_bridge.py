@@ -1127,6 +1127,25 @@ class IRCBridge:
         self._away_last = now
         return True
 
+    _CONVO_SEC = 120
+
+    def _in_convo(self, irc_ch: str, nick: str, message: str) -> bool:
+        """She answered this person here in the last two minutes, and this line
+        does not turn to somebody else in the room (naming them)."""
+        c = getattr(self, "_convo", {}).get(nick.lower())
+        if not c or c[0] != irc_ch.lower() or time.time() - c[1] > self._CONVO_SEC:
+            return False
+        # If DarkClaw spoke since her answer, the conversation moved on to it.
+        cur = list(self._recent.get(irc_ch.lower(), ()))
+        mark = c[2] if len(c) > 2 else None
+        idx = next((i for i in range(len(cur) - 1, -1, -1) if cur[i] is mark), -1)
+        if any(self.is_one_of_ours(w) for w, _ in (cur[idx + 1:] if idx >= 0 else [])):
+            return False
+        words = {w for w in re.split(r"[^a-z0-9_^|\-]+", message.lower()) if len(w) >= 3}
+        me = (self._nick or "").lower()
+        others = {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(irc_ch)} - {me, nick.lower(), ""}
+        return not (words & others)
+
     def ask_luna(self, irc_ch: str, nick: str, prompt: str, note: str = "") -> bool:
         """Answer someone in the channel, using the Discord loop for the call.
 
@@ -1191,6 +1210,9 @@ class IRCBridge:
         if facts:
             context = (facts + "\n\n" + context) if context else facts
 
+        snap = list(self._recent.get(irc_ch.lower(), ()))
+        last_seen = snap[-1] if snap else None
+
         def _done(fut):
             try:
                 reply = fut.result()
@@ -1211,8 +1233,20 @@ class IRCBridge:
                     cut = cut if cut > 0 else 400
                     chunks.append(rest[:cut])
                     rest = rest[cut:].lstrip()
+                # Her name for them only when it is needed: not when the reply
+                # already uses it ("Vikram: Vikram, the night is young…", live
+                # 2026-11-30), and not when nobody else spoke since they asked.
+                cur = list(self._recent.get(irc_ch.lower(), ()))
+                idx = next((i for i in range(len(cur) - 1, -1, -1) if cur[i] is last_seen), -1)
+                since = cur[idx + 1:] if last_seen is not None and idx >= 0 else cur
+                others_spoke = any(str(w).lower() != nick.lower() and not self.is_one_of_ours(w) for w, _ in since)
+                named = bool(chunks) and nick.lower() in chunks[0][:40].lower()
                 for i, ch in enumerate(chunks):
-                    self._say_mirrored(irc_ch, f"{nick}: {ch}" if i == 0 else ch)
+                    lead = i == 0 and others_spoke and not named
+                    self._say_mirrored(irc_ch, f"{nick}: {ch}" if lead else ch)
+                now_lines = list(self._recent.get(irc_ch.lower(), ()))
+                self.__dict__.setdefault("_convo", {})[nick.lower()] = (
+                    irc_ch.lower(), time.time(), now_lines[-1] if now_lines else None)
 
         try:
             # Strip our OWN nick if the line opens by addressing us, so she
@@ -2902,7 +2936,13 @@ class IRCBridge:
                     low.startswith(f"{me} ") or low.startswith(f"{me},")
                     or low.startswith(f"{me}:") or f" {me} " in f" {low} "
                 )
-                if asked or spoken_to:
+                # A conversation carries on without her name in every line
+                # (owner, 2026-11-30: "hi umbra9" -> "how will we do that" went
+                # unanswered until he said her name again).
+                follow_up = not (asked or spoken_to) and self._in_convo(target, nick, message)
+                if follow_up:
+                    print(f"[irc_bridge] {nick} is still talking to me — answering without my name", flush=True)
+                if asked or spoken_to or follow_up:
                     prompt = message[len(config.PREFIX) + 3:] if asked else message
                     if self.ask_luna(target, nick, prompt):
                         return

@@ -45,6 +45,7 @@ c("a relayed Discord message (plain _queue) is NOT echoed back", not posted, str
 src = open("utils/irc_bridge.py").read()
 c("host lines and AI replies use the mirror",
   "say=lambda ch, text: self._say_mirrored(ch, text)" in src
-  and 'self._say_mirrored(irc_ch, f"{nick}: {ch}" if i == 0 else ch)' in src)
+  # The name prefix is now conditional (2026-11-30, test_convo.py); still mirrored.
+  and 'self._say_mirrored(irc_ch, f"{nick}: {ch}" if lead else ch)' in src)
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)
