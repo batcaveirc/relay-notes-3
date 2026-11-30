@@ -2904,8 +2904,10 @@ class IRCBridge:
                     print(f"[irc_bridge] join check error: {e}")
             return
 
-        # PART
-        m = re.match(r"^:([^!]+)!\S+\s+PART\s+(\S+)", line)
+        # PART — the server sends "PART :#batcave" (colon before the room,
+        # probed live 2026-11-30). Reading ":#batcave" as the room left every
+        # departed nick in the member list: she kept naming people who had left.
+        m = re.match(r"^:([^!]+)!\S+\s+PART\s+:?(\S+)", line)
         if m:
             nick    = m.group(1)
             channel = m.group(2)
@@ -2938,7 +2940,7 @@ class IRCBridge:
         # (home / shadow / follow), revert to the base nick (NickServ may have
         # bumped her), then rejoin after a 3s cool-off. Kicked FROM a room
         # that isn't ours? Just track the membership change, don't fight back.
-        m = re.match(r"^:([^!]+)!\S+\s+KICK\s+(\S+)\s+(\S+)", line)
+        m = re.match(r"^:([^!]+)!\S+\s+KICK\s+:?(\S+)\s+(\S+)", line)
         if m:
             kicker  = m.group(1)
             channel = m.group(2)
