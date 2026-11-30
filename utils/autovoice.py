@@ -152,14 +152,24 @@ async def make_clip(text: str) -> dict:
             data, name, typ = await to_mp3(data), "voice.mp3", "audio/mpeg"
         except Mp3Error as e:
             print(f"[voice] mp3 conversion failed, posting wav: {e}", flush=True)
-        # The room's own file service first: with the audio tag the web chat
-        # shows a player for it, the way it does for its own uploads.
-        try:
-            url = await kiwi_upload(s, data, name, typ)
-        except Exception as e:  # noqa: BLE001
-            print(f"[voice] room file service refused, using a public host: {e}", flush=True)
-            url = await _upload(s, data, name)
-        return {"url": url, "size": len(data), "type": typ}
+        return await upload_clip(s, data, name, typ)
+
+
+async def upload_clip(s: aiohttp.ClientSession, data: bytes, name: str, typ: str) -> dict:
+    """The room's own file service first: with the audio tag the web chat shows
+    a player for it, the way it does for its own uploads. Public hosts after."""
+    try:
+        url = await kiwi_upload(s, data, name, typ)
+    except Exception as e:  # noqa: BLE001
+        print(f"[voice] room file service refused, using a public host: {e}", flush=True)
+        url = await _upload(s, data, name)
+    return {"url": url, "size": len(data), "type": typ}
+
+
+async def post_bytes(data: bytes, name: str, typ: str) -> dict:
+    """Upload ready-made audio (the owner's song) the same way as a clip."""
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+        return await upload_clip(s, data, name, typ)
 
 
 KIWI_FILES = os.getenv("KIWI_FILES_URL", "https://kiwiirc.hybridirc.com/files/")

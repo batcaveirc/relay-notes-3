@@ -29,7 +29,8 @@ from utils.relay_state import (
 )
 from utils.staralign_relay import relay_to_staralign
 from utils.host import Host
-from utils.autovoice import AutoVoice, make_clip, tidy as tidy_voice
+from utils.autovoice import AutoVoice, make_clip, post_bytes, tidy as tidy_voice
+from utils.serenade import Serenade
 from utils.disrupters import DisrupterWatch
 from utils.identity import IdentityIndex
 from utils.style import style as style_line, plain as plain_text
@@ -1431,6 +1432,11 @@ class IRCBridge:
         here = {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(room)}
         owners = {x.strip().lower() for x in os.getenv("LUNA_OWNERS_IRC", "").split(",") if x.strip()}
         from utils.nickrules import is_minor
+        sere = getattr(self, "_serenade", None)
+        if sere is None:
+            sere = self._serenade = Serenade()
+        if sere.want_load() and self.bot is not None:
+            asyncio.run_coroutine_threadsafe(sere.load(self.bot), self.loop)
         target = self._autovoice.pick(lambda n: n.lower() not in here or n.lower() in owners
                                       or bool(re.match(r"^(vikram|vampire)", n, re.I)) or self._is_ours_nick(n)
                                       or is_minor(n) or bool(re.search(r"serv$|^chanbot$|^cloudbot$", n, re.I)))
@@ -1439,7 +1445,11 @@ class IRCBridge:
         self._autovoice.busy = True
         nick = target["nick"]
 
+        song = sere.ready()
+
         async def run():
+            if song:                                 # the owner's own recording
+                return sere.line(nick), await post_bytes(sere.data, sere.name, sere.type)
             line = ""
             try:
                 from cogs.ai_cog import ask
@@ -1462,7 +1472,11 @@ class IRCBridge:
             if nick.lower() not in {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(room)}:
                 return                               # left while it was being made
             self._autovoice.sent_to(nick)
-            self._say_audio(room, f"🔊 {nick} {clip['url']}", clip)
+            if song:
+                sere.sent = True
+                self._say_audio(room, f"{line} {clip['url']}", clip)
+            else:
+                self._say_audio(room, f"🔊 {nick} {clip['url']}", clip)
             self._autovoice.note(self._nick, "🔊", True)
             print(f"[autovoice] to {nick}: {line[:80]}", flush=True)
 
