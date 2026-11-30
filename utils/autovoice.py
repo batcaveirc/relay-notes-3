@@ -122,17 +122,25 @@ async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str
 
 async def make_clip(text: str) -> str:
     """Groq speech for `text`, uploaded; returns the link. Raises with the reason."""
-    key = os.getenv("GROQ_API_KEY") or os.getenv("GROQ_API_KEY_2") or ""
-    if not key:
+    # Every key we hold: voice needs the Orpheus terms accepted by the org that
+    # OWNS the key, and keys can come from different Groq accounts.
+    keys = list(dict.fromkeys(k.strip() for k in (os.getenv("GROQ_API_KEY", ""), os.getenv("GROQ_API_KEY_2", ""),
+                                                   os.getenv("GROQ_API_KEY1", "")) if k and k.strip()))
+    if not keys:
         raise RuntimeError("no GROQ_API_KEY")
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
-        async with s.post("https://api.groq.com/openai/v1/audio/speech",
-                          headers={"Authorization": f"Bearer {key}"},
-                          json={"model": VOICE_MODEL, "voice": VOICE, "input": text[:200],
-                                "response_format": "wav"}) as r:
-            if r.status != 200:
-                raise RuntimeError(f"Groq voice HTTP {r.status} {(await r.text())[:120]}")
-            data = await r.read()
+        data, errs = b"", []
+        for i, key in enumerate(keys, 1):
+            async with s.post("https://api.groq.com/openai/v1/audio/speech",
+                              headers={"Authorization": f"Bearer {key}"},
+                              json={"model": VOICE_MODEL, "voice": VOICE, "input": text[:200],
+                                    "response_format": "wav"}) as r:
+                if r.status == 200:
+                    data = await r.read()
+                    break
+                errs.append(f"key {i}: HTTP {r.status} {(await r.text())[:90]}")
+        if not data:
+            raise RuntimeError("Groq voice refused on every key — " + " | ".join(errs))
         if len(data) < 100:
             raise RuntimeError("Groq returned no audio")
         return await _upload(s, data, "voice.wav")
