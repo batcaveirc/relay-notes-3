@@ -1,0 +1,70 @@
+"""The room never sees the plumbing (owner 2026-11-30, after Pollinations'
+"This model needs a paid balance ... Top up" was posted in #batcave). Both
+directions, plus the wiring: the AI loop skips a notice, and _raw drops a
+leaking line except to an owner."""
+import asyncio
+import os
+import sys
+
+os.environ.setdefault("LUNA_OWNERS_IRC", "Vikram")
+from utils.leak_guard import leak_reason, line_leak, provider_notice
+from utils.irc_bridge import IRCBridge
+
+fails = 0
+def check(name, ok, detail=""):
+    global fails
+    fails += 0 if ok else 1
+    print(f"  [{'PASS' if ok else 'FAIL'}] {name}{'' if ok else ' — ' + str(detail)}")
+
+REAL = ("\x0304This model needs a paid balance above the 𝒆𝒔𝒕𝒊𝒎𝒂𝒕𝒆 (𝒂𝒃𝒐𝒖𝒕 $0.0003) to start. "
+        "[Top up](<https://enter.pollinations.ai/top-up?ref=agent_low_balance_topup>). If this isn’t your "
+        "Pollinations account, contact whoever runs the app or service you’re using.")
+CATCH = [REAL, "Insufficient credits. Add more at https://openrouter.ai/settings/credits",
+         "Rate limit exceeded, please try again later", "groq HTTP 429", "KeyError: 'choices'",
+         'Traceback (most recent call last): File "/home/runner/x.py", line 3',
+         "token is gsk_abcdefghijklmnopqrstuvwx1234", "ClientConnectorError: Cannot connect"]
+NOT = ["top up your phone and call her lol", "Gemini season is chaotic", "my balance is zero after shopping",
+       "he needs a paid holiday", "that did not work — try again in a minute.", "Vikram, error 404 brain not found",
+       "check your account settings babe", "Discord is down again lol"]
+for t in CATCH:
+    check(f"caught: {t[:45]}", bool(leak_reason(t)))
+for t in NOT:
+    check(f"chat passes: {t[:45]}", not leak_reason(t), leak_reason(t))
+check("the real notice is a provider notice", provider_notice(REAL))
+
+corpus = sys.argv[1] if len(sys.argv) > 1 else ""
+if corpus and os.path.exists(corpus):
+    import json
+    lines = json.load(open(corpus))
+    hits = [t for t in lines if leak_reason(t)]
+    check(f"{len(lines)} real chat lines: only the real leak is caught", len(hits) == 1 and "paid balance" in hits[0], hits)
+
+# _raw: the last check before the socket.
+class Sock:
+    def __init__(self): self.sent = []
+    def sendall(self, b): self.sent.append(b.decode())
+br = IRCBridge.__new__(IRCBridge)
+br._sock = Sock()
+br._raw(f"PRIVMSG #batcave :{REAL}")
+br._raw("NOTICE Modi :AI down: pollinations HTTP 402")
+br._raw("PRIVMSG #batcave :mountains, obviously")
+br._raw("NOTICE Vikram :pollinations HTTP 402 — benched")
+sent = " | ".join(br._sock.sent)
+check("a leaking line to the room is dropped", "paid balance" not in sent, sent)
+check("and to a moderator", "Modi" not in sent, sent)
+check("ordinary chat still goes out", "mountains" in sent, sent)
+check("the owner still gets diagnostics privately", "NOTICE Vikram" in sent, sent)
+
+# The AI loop: a provider that answers with its notice is skipped.
+import cogs.ai_cog as ai
+async def notice(_s, *a, **k): return REAL, "stop", 200
+async def good(_s, *a, **k): return "mountains, obviously", "stop", 200
+os.environ.update(GROQ_API_KEY="x", GEMINI_API_KEY="", OPENROUTER_API_KEY="", VENICE_API_KEY="", POLLINATIONS_API_KEY="x")
+ai._groq, ai._pollinations = good, notice
+ai._BENCH.clear()
+outs = {asyncio.run(ai.ask("mountains or beach?")) for _ in range(6)}
+check("ask() never returns the notice", not any("balance" in o for o in outs), outs)
+check("the notice-giver is benched", ai._BENCH.get("pollinations", 0) > 0 or outs == {"mountains, obviously"}, ai._BENCH)
+
+print(f"\n{fails} FAILED" if fails else "\nALL PASS")
+sys.exit(1 if fails else 0)

@@ -18,6 +18,7 @@ Two details that are not obvious and have bitten these bots before:
 
 from __future__ import annotations
 
+from utils.leak_guard import provider_notice
 import os
 import random
 import re
@@ -346,7 +347,7 @@ _BENCH: dict = {}
 
 
 def _bench_secs(status: int) -> int:
-    if status in (401, 403):
+    if status in (401, 402, 403):
         return 6 * 3600
     if status == 429:
         return 600
@@ -473,6 +474,13 @@ async def ask(prompt: str, max_tokens: int = 160, context: str = "", me: str = "
         for name, fn in providers:
             tried.append(name)
             text, finish, status = await fn(session)
+            if text and provider_notice(text):
+                # The service answered with its own billing/quota notice as the
+                # "reply" (Pollinations, 2026-11-30). Never chat: bench it.
+                _BENCH[name] = time.time() + 6 * 3600
+                print(f"[ai] {name} answered with a service notice (no credit?) — benched 6h, not posted",
+                      flush=True)
+                continue
             if text:
                 out, why = _finalize(text, finish)
                 if out:

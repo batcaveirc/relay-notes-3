@@ -7,6 +7,7 @@ Runs in a background thread.  Messages flow both ways:
 Discord commands (~prefix) are suppressed from IRC relay.
 """
 
+from utils.leak_guard import line_leak
 import asyncio
 import os
 import pathlib
@@ -1931,7 +1932,7 @@ class IRCBridge:
                 # Never silent: the person is waiting and would otherwise read
                 # this as the bot being broken.
                 print(f"[irc_bridge] {what} failed: {e}")
-                say(f"{nick}: that did not work — {str(e)[:120]}")
+                say(f"{nick}: that did not work — try again in a minute.")
                 return
             if not reply:
                 say(f"{nick}: nothing to show.")
@@ -3595,8 +3596,30 @@ class IRCBridge:
                     self._hold_timer_on = True
                     threading.Timer(1.0 / self._FLOOD_LIMIT, self._drain_held).start()
 
+    def _leak_blocked(self, msg: str) -> bool:
+        """Nothing about the plumbing (service notices, keys, error traces,
+        provider status) goes to a room or a non-owner. Logged once per reason
+        per 10 minutes — never silent. See utils/leak_guard.py."""
+        try:
+            from shared_cmds import OWNERS_IRC
+            owners = {o.lower() for o in OWNERS_IRC}
+        except Exception:  # noqa: BLE001
+            owners = set()
+        why = line_leak(msg, lambda n: n.lower() in owners)
+        if not why:
+            return False
+        seen = getattr(self, "_leak_logged", None)
+        if seen is None:
+            seen = self._leak_logged = {}
+        if time.time() - seen.get(why, 0) > 600:
+            seen[why] = time.time()
+            print(f"[irc_bridge] LEAK blocked an outgoing line ({why}): {msg[:90]}", flush=True)
+        return True
+
     def _raw(self, msg: str):
         if not self._sock:
+            return
+        if self._leak_blocked(msg):
             return
         try:
             # PING/PONG/QUIT bypass the cap: the protocol requires them to go
