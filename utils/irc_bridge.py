@@ -1482,6 +1482,102 @@ class IRCBridge:
 
         asyncio.run_coroutine_threadsafe(run(), self.loop).add_done_callback(done)
 
+    # ── .find <nick>: ask the SERVER, not just her memory ─────────────────────
+    # Owner 2026-11-30: ".find vikram_" answered with a text search, because her
+    # index only knows people seen since her last restart. "it should also be
+    # able to find the ip from the nick name and try to find if the person was
+    # using any other nick in the same ip". So: WHOIS (online) or WHOWAS (left)
+    # gives the host; WHO on that host lists who is on it now; her index and the
+    # Discord join log give who used it before.
+    _LOOKUP_WAIT = 6.0
+
+    def _lookup_numeric(self, line: str) -> None:
+        q = getattr(self, "_lookups", None)
+        if not q:
+            return
+        m = re.match(r"^:\S+\s+(311|314|352|401|406|315|318|369)\s+\S+\s+(.*)", line)
+        if not m:
+            return
+        code, p = m.group(1), m.group(2).split()
+        if not p:
+            return
+        if code in ("311", "314") and len(p) >= 3 and p[0].lower() in q:
+            e = q[p[0].lower()]
+            e["host"], e["was"] = p[2].lower(), code == "314"
+            try:
+                self._identity.record(p[0], f"{p[1]}@{p[2]}")
+            except Exception:  # noqa: BLE001
+                pass
+        elif code == "352" and len(p) >= 5:
+            # WHO #room reply: chan user host server nick ... — learn every host
+            try:
+                self._identity.record(p[4], f"{p[1]}@{p[2]}", p[0])
+            except Exception:  # noqa: BLE001
+                pass
+            for e in q.values():
+                if e.get("who") and p[2].lower() == e["who"]:
+                    e["online"].add(p[4])
+        elif code in ("401", "406", "318", "369") and p[0].lower() in q:
+            q[p[0].lower()]["done_" + ("whowas" if code in ("406", "369") else "whois")] = True
+        elif code == "315":
+            for e in q.values():
+                e.get("who_left", set()).discard(p[0].lower())
+                if e.get("who") and not e.get("who_left"):
+                    e["who_done"] = True
+
+    async def _await_flag(self, e: dict, *keys: str) -> None:
+        end = time.time() + self._LOOKUP_WAIT
+        while time.time() < end and not any(e.get(k) for k in keys):
+            await asyncio.sleep(0.2)
+
+    async def _server_identity(self, nick: str) -> tuple:
+        """(host, [other nicks on that host now], was_offline) from the server."""
+        if not hasattr(self, "_lookups"):
+            self._lookups = {}
+        k = nick.lower()
+        e = self._lookups[k] = {"host": "", "online": set(), "who": "", "was": False}
+        try:
+            self._raw(f"WHOIS {nick}")
+            await self._await_flag(e, "host", "done_whois")
+            if not e["host"]:
+                self._raw(f"WHOWAS {nick} 1")
+                await self._await_flag(e, "host", "done_whowas")
+            if not e["host"]:
+                return "", [], False
+            # WHO on a host answers nothing for a non-operator (probed live
+            # 2026-11-30), so ask WHO for each room she is in: that lists
+            # everyone there with their host.
+            rooms = [r for r in self._joined_rooms() if r.startswith("#")][:8]
+            e["who_left"] = {r.lower() for r in rooms}
+            e["who"] = e["host"]
+            for r in rooms:
+                self._raw(f"WHO {r}")
+            if rooms:
+                await self._await_flag(e, "who_done")
+            others = sorted(n for n in e["online"] if n.lower() != k)
+            return e["host"], others, e["was"]
+        finally:
+            self._lookups.pop(k, None)
+
+    async def _owner_find(self, cog, q: str) -> str:
+        q = q.strip()
+        local = self._identity.lookup(q)
+        host, extra = "", []
+        if q and not re.search(r"[.:@*/]", q):
+            host, online, was = await self._server_identity(q)
+            if host:
+                extra.append(f"server: {q} {'was last on' if was else 'is on'} {host}")
+                if online:
+                    extra.append("on that host right now: " + ", ".join(online[:10]))
+                byhost = self._identity.lookup(host)
+                if byhost and byhost not in local:
+                    extra.append("seen on it: " + byhost)
+        info = " · ".join(x for x in [local] + extra if x)
+        ans = await cog.irc_identity(host or q, info, self._joinlog_channel())
+        if not info and not ans.startswith(("Now:", "Log:")):
+            ans = f"{q} is not on the server now and I have no host for them. Text matches: {ans}"
+        return ans
+
     def _say_audio(self, room: str, text: str, clip: dict) -> None:
         """A voice link the web chat plays in place: its +kiwiirc.com/fileuploader
         tag marks the first link as audio (all its own upload button adds).
@@ -1716,8 +1812,7 @@ class IRCBridge:
                 # hosts, other nicks, renames — from her own index across every room
                 # and from the Discord join/leave log; if that knows nothing, the
                 # ordinary text search runs as before.
-                local = self._identity.lookup(args)
-                coro = cog.irc_identity(args, local, self._joinlog_channel())
+                coro = self._owner_find(cog, args)
             else:
                 coro = cog.irc_find(args)
         elif cmd in ("find", "search"):
@@ -2458,6 +2553,8 @@ class IRCBridge:
                 elif c in "beIkl":
                     ti += 1
             return
+
+        self._lookup_numeric(line)
 
         # 353 NAMREPLY — populate per-channel nick list
         m = re.match(r"^:\S+\s+353\s+\S+\s+[=@*]\s+(\S+)\s+:(.*)", line)

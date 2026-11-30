@@ -66,6 +66,10 @@ c("nothing known anywhere → the ordinary text search", out == "TEXT SEARCH", o
 print("\n— operators only —")
 src = open("utils/irc_bridge.py").read()
 c("only operators get identity answers; others get the text search",
-  "if is_irc_owner(nick, self, irc_ch):" in src and "coro = cog.irc_identity(args, local, self._joinlog_channel())" in src)
+  # CHANGED ON PURPOSE 2026-11-30: operators now go through _owner_find, which
+  # asks the server (WHOIS/WHOWAS) before the index and join log
+  # (test_findserver.py). Still gated on is_irc_owner; others still text-search.
+  "if is_irc_owner(nick, self, irc_ch):" in src and "coro = self._owner_find(cog, args)" in src
+  and "coro = cog.irc_find(args)" in src)
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)
