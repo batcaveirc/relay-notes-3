@@ -28,6 +28,7 @@ from utils.relay_state import (
 )
 from utils.staralign_relay import relay_to_staralign
 from utils.host import Host
+from utils.autovoice import AutoVoice, make_clip, tidy as tidy_voice
 from utils.disrupters import DisrupterWatch
 from utils.identity import IdentityIndex
 from utils.style import style as style_line, plain as plain_text
@@ -342,6 +343,8 @@ class IRCBridge:
         self._recent: Dict[str, deque] = {}
         self._disrupters = DisrupterWatch()   # shadow-room abusers → ::flag to DarkClaw
         self._identity = IdentityIndex()      # .find <nick|host>: every nick!user@host seen
+        self._autovoice = AutoVoice()         # now and then a witty voice clip to someone talking
+        self._autovoice_at = 0.0
         # .host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
         self._host = Host(
             say=lambda ch, text: self._say_mirrored(ch, text),
@@ -1411,6 +1414,59 @@ class IRCBridge:
                 return bare
         return ""
 
+    def _is_ours_nick(self, n: str) -> bool:
+        return str(n).lower() == (self._nick or "").lower() or self.is_one_of_ours(n)
+
+    def _autovoice_tick(self) -> None:
+        """Every 3 min at most: maybe one witty voice clip to someone talking."""
+        now = time.time()
+        if now - self._autovoice_at < 180 or self.loop is None:
+            return
+        self._autovoice_at = now
+        room = self._main_room()
+        mine = self._prefixes.get(f"{room}|{(self._nick or '').lower()}", "") or ""
+        if not any(x in mine for x in "~&@"):
+            return                                   # no ops yet: nothing extra
+        here = {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(room)}
+        owners = {x.strip().lower() for x in os.getenv("LUNA_OWNERS_IRC", "").split(",") if x.strip()}
+        from utils.nickrules import is_minor
+        target = self._autovoice.pick(lambda n: n.lower() not in here or n.lower() in owners
+                                      or bool(re.match(r"^(vikram|vampire)", n, re.I)) or self._is_ours_nick(n)
+                                      or is_minor(n) or bool(re.search(r"serv$|^chanbot$|^cloudbot$", n, re.I)))
+        if not target:
+            return
+        self._autovoice.busy = True
+        nick = target["nick"]
+
+        async def run():
+            line = ""
+            try:
+                from cogs.ai_cog import ask
+                line = tidy_voice(await ask(AutoVoice.prompt(nick, target["said"]), max_tokens=60, me=self._nick), nick)
+            except Exception:  # noqa: BLE001
+                line = ""
+            line = line or self._autovoice.canned(nick)
+            return line, await make_clip(line)
+
+        def done(f):
+            self._autovoice.busy = False
+            try:
+                line, url = f.result()
+            except Exception as e:  # noqa: BLE001
+                self._autovoice.sent_to("")          # back off a whole gap, never hammer
+                if not self._autovoice.failed_logged:
+                    self._autovoice.failed_logged = True
+                    print(f"[autovoice] failed: {e}", flush=True)
+                return
+            if nick.lower() not in {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(room)}:
+                return                               # left while it was being made
+            self._autovoice.sent_to(nick)
+            self._raw(f"PRIVMSG {room} :🔊 {nick} {url}")
+            self._autovoice.note(self._nick, "🔊", True)
+            print(f"[autovoice] to {nick}: {line[:80]}", flush=True)
+
+        asyncio.run_coroutine_threadsafe(run(), self.loop).add_done_callback(done)
+
     def _host_ai(self, prompt: str, done) -> None:
         """One short icebreaker line from the model, delivered to done()."""
         if self.loop is None:
@@ -2044,6 +2100,11 @@ class IRCBridge:
                 self._host.tick()
             except Exception as e:  # noqa: BLE001
                 print(f"[host] tick: {e}", flush=True)
+            try:
+                if getattr(self, "_autovoice", None) is not None:
+                    self._autovoice_tick()
+            except Exception as e:  # noqa: BLE001
+                print(f"[autovoice] tick: {e}", flush=True)
             # Keep the trust list current. Asked more often until it has ever
             # arrived, because an empty list means nobody is exempt — and being
             # wrong in that direction is what removed a trusted user.
@@ -2478,6 +2539,9 @@ class IRCBridge:
             # question about everyone else.
             buf = self._recent.setdefault(target.lower(), deque(maxlen=_RECENT_LINES))
             buf.append((nick, message[:300]))
+            _av = getattr(self, "_autovoice", None)
+            if _av is not None and target.lower() == self._main_room():
+                _av.note(nick, message[:300], self._is_ours_nick(nick))
             try:
                 self._host.on_line(target, nick, message[:300])
             except Exception as e:  # noqa: BLE001 — never kill the reader

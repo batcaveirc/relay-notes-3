@@ -1,0 +1,146 @@
+"""Auto voice (owner, 2026-11-29: "make sure the bots also send auto speech to
+people in room to be funny and witty").
+
+Now and then, while people talk, one short witty line aimed at one of them
+goes out as a VOICE CLIP: Groq speech -> a temporary file host -> the link.
+Same rules as DarkClaw's autovoice.js, so the two never pile on:
+
+  - at most one per AUTOVOICE_GAP_MIN (default 90) minutes, AUTOVOICE_PER_DAY (5)
+  - only when 2+ people spoke in the last 10 minutes
+  - never right after one of our bots spoke, nor within 20 min of a clip by the
+    other bot; never twice at one person in a row
+  - never at a minor-looking nick, an owner, or a bot
+"""
+from __future__ import annotations
+
+import os
+import random
+import re
+import time
+
+import aiohttp
+
+MIN = 60.0
+VOICE_MODEL = os.getenv("GROQ_TTS_MODEL", "canopylabs/orpheus-v1-english")
+VOICE = os.getenv("GROQ_TTS_VOICE", "autumn")
+
+CANNED = (
+    "{n}, you talk like someone who has never lost an argument. Suspicious.",
+    "Okay {n}, that was smooth. Who taught you that?",
+    "{n}, say that again but slower, I want to quote you later.",
+    "{n}, you are trouble. The fun kind. Probably.",
+    "Attention everyone, {n} is officially the main character tonight.",
+    "{n}, be honest, you rehearsed that before typing it.",
+    "{n}, the room got more interesting when you showed up. Slightly.",
+)
+
+
+class AutoVoice:
+    def __init__(self, now=time.time, rnd=random.random):
+        self.now, self.rnd = now, rnd
+        self.gap = float(os.getenv("AUTOVOICE_GAP_MIN") or 90) * MIN
+        self.per_day = int(os.getenv("AUTOVOICE_PER_DAY") or 5)
+        self.enabled = os.getenv("AUTOVOICE", "on").strip().lower() not in ("off", "0", "no", "false")
+        self.lines: list[tuple[float, str, str, bool]] = []
+        self.sent: list[float] = []
+        self.last_target = ""
+        self.busy = False
+        self.failed_logged = False
+
+    def note(self, nick: str, msg: str, ours: bool = False) -> None:
+        self.lines.append((self.now(), nick, str(msg or ""), ours))
+        del self.lines[:-80]
+
+    def pick(self, skip) -> dict | None:
+        t = self.now()
+        if not self.enabled or self.busy:
+            return None
+        self.sent = [x for x in self.sent if t - x < 24 * 60 * MIN]
+        if len(self.sent) >= self.per_day or (self.sent and t - self.sent[-1] < self.gap):
+            return None
+        recent = [e for e in self.lines if t - e[0] <= 10 * MIN]
+        if any(e[3] and t - e[0] < 60 for e in recent):
+            return None
+        if any(e[3] and "🔊" in e[2] and t - e[0] < 20 * MIN for e in recent):
+            return None
+        people = list(dict.fromkeys(e[1] for e in recent if not e[3]))
+        if len(people) < 2:
+            return None
+        pool = [n for n in people if not skip(n) and n.lower() != self.last_target]
+        if not pool:
+            return None
+        nick = pool[int(self.rnd() * len(pool)) % len(pool)]
+        said = next((e[2] for e in reversed(recent) if e[1] == nick), "")
+        return {"nick": nick, "said": said[:160]}
+
+    def sent_to(self, nick: str) -> None:
+        self.sent.append(self.now())
+        self.last_target = str(nick).lower()
+
+    def canned(self, nick: str) -> str:
+        return CANNED[int(self.rnd() * len(CANNED)) % len(CANNED)].replace("{n}", nick)
+
+    @staticmethod
+    def prompt(nick: str, said: str) -> str:
+        return (f"Say ONE short, witty, playful line (max 18 words) out loud to {nick} in a chat room"
+                + (f', reacting to what they just said: "{said}"' if said else "")
+                + ". Teasing and warm, never mean, nothing sexual. Use their name. "
+                  "Plain words only, no emoji, no quotes.")
+
+
+async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str:
+    """Temporary hosts in order; one refusing GitHub's servers must not kill it."""
+    errs = []
+    try:
+        form = aiohttp.FormData()
+        form.add_field("file", data, filename=name)
+        async with session.post("https://tmpfiles.org/api/v1/upload", data=form) as r:
+            j = await r.json(content_type=None) if r.status == 200 else {}
+            u = (j.get("data") or {}).get("url", "")
+            if u:
+                return u.replace("://tmpfiles.org/", "://tmpfiles.org/dl/")
+            errs.append(f"tmpfiles HTTP {r.status}")
+    except Exception as e:  # noqa: BLE001
+        errs.append(f"tmpfiles {e}")
+    for url, extra in (("https://catbox.moe/user/api.php", {}),
+                       ("https://litterbox.catbox.moe/resources/internals/api.php", {"time": "72h"})):
+        try:
+            form = aiohttp.FormData()
+            form.add_field("reqtype", "fileupload")
+            for k, v in extra.items():
+                form.add_field(k, v)
+            form.add_field("fileToUpload", data, filename=name)
+            async with session.post(url, data=form) as r:
+                text = (await r.text()).strip()
+                if r.status == 200 and text.startswith("https://"):
+                    return text
+                errs.append(f"{url.split('/')[2]} HTTP {r.status}")
+        except Exception as e:  # noqa: BLE001
+            errs.append(f"{url.split('/')[2]} {e}")
+    raise RuntimeError("every upload host refused — " + "; ".join(errs))
+
+
+async def make_clip(text: str) -> str:
+    """Groq speech for `text`, uploaded; returns the link. Raises with the reason."""
+    key = os.getenv("GROQ_API_KEY") or os.getenv("GROQ_API_KEY_2") or ""
+    if not key:
+        raise RuntimeError("no GROQ_API_KEY")
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+        async with s.post("https://api.groq.com/openai/v1/audio/speech",
+                          headers={"Authorization": f"Bearer {key}"},
+                          json={"model": VOICE_MODEL, "voice": VOICE, "input": text[:200],
+                                "response_format": "wav"}) as r:
+            if r.status != 200:
+                raise RuntimeError(f"Groq voice HTTP {r.status} {(await r.text())[:120]}")
+            data = await r.read()
+        if len(data) < 100:
+            raise RuntimeError("Groq returned no audio")
+        return await _upload(s, data, "voice.wav")
+
+
+def tidy(line: str, nick: str) -> str:
+    """The model's line, or '' if it is unusable for speech."""
+    line = re.sub(r'["“”]', "", str(line or "")).strip()
+    if not line or len(line) > 160 or nick.lower() not in line.lower():
+        return ""
+    return line
