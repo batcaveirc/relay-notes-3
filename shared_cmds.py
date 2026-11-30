@@ -281,7 +281,7 @@ class SharedCommands:
         if sub in ("nsfw", "adult", "afterdark"):
             return (
                 f"[\x02Adult\x02] Only in rooms an operator set to adult mode "
-                f"(the topic will say {chr(0x1F51E)}, and being in the room is your "
+                f"(the daily topic says NSFW on, and being in the room is your "
                 f"agreement). {p}afterdark · {p}tempt {p}spicy {p}fantasy "
                 f"{p}midnight {p}desire <nick>. The register is open there: "
                 f"ordinary profanity is not policed in an adult room — slurs and "
