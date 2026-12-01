@@ -201,7 +201,9 @@ async def edge_audio(text: str, voice: str = "") -> bytes:
     return data
 
 
-TRANSLIT_MODEL = os.getenv("TRANSLIT_MODEL") or "llama-3.1-8b-instant"
+# Tried in order until one answers (the first choice returned 404 on this account).
+TRANSLIT_MODELS = [m for m in [os.getenv("TRANSLIT_MODEL"), "llama-3.3-70b-versatile", "openai/gpt-oss-20b",
+                                "openai/gpt-oss-120b"] if m]
 
 
 async def to_devanagari(text: str) -> str:
@@ -215,27 +217,32 @@ async def to_devanagari(text: str) -> str:
     key = (os.getenv("GROQ_API_KEY") or "").strip()
     if not key:
         return text
+    msgs = None
     try:
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as s:
-            async with s.post("https://api.groq.com/openai/v1/chat/completions",
-                              headers={"Authorization": f"Bearer {key}"},
-                              json={"model": TRANSLIT_MODEL, "temperature": 0, "max_tokens": 200,
-                                    "messages": [
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as s:
+          for model in TRANSLIT_MODELS:
+            body = {"model": model, "temperature": 0, "max_tokens": 200, "messages": msgs or []}
+            if "gpt-oss" in model:
+                body.update(max_tokens=500, reasoning_effort="low")
+            msgs = body["messages"] = msgs or [
                                         {"role": "system", "content":
                                          "Rewrite the user's Hinglish (Hindi typed in English letters) in Devanagari "
                                          "script, word for word, so a Hindi voice can read it. Keep English words, "
                                          "names and emoji exactly as they are. Do not translate, add or remove "
                                          "anything. Output only the rewritten line."},
-                                        {"role": "user", "content": text[:280]}]}) as r:
+                                        {"role": "user", "content": text[:280]}]
+            async with s.post("https://api.groq.com/openai/v1/chat/completions",
+                              headers={"Authorization": f"Bearer {key}"}, json=body) as r:
                 if r.status != 200:
-                    print(f"[voice] Hindi-script rewrite refused (HTTP {r.status}) — reading it as typed", flush=True)
-                    return text
+                    print(f"[voice] Hindi-script rewrite: {model} said HTTP {r.status}", flush=True)
+                    continue
                 j = await r.json(content_type=None)
-        out = " ".join(str(((j.get("choices") or [{}])[0].get("message") or {}).get("content") or "").split())
-        # Sanity: it must actually be Hindi script and about the same length.
-        if not re.search(r"[\u0900-\u097F]", out) or not (0.4 * len(text) <= len(out) <= 2.5 * len(text)):
-            return text
-        return out
+            out = " ".join(str(((j.get("choices") or [{}])[0].get("message") or {}).get("content") or "").split())
+            # Sanity: it must actually be Hindi script and about the same length.
+            if re.search(r"[\u0900-\u097F]", out) and 0.4 * len(text) <= len(out) <= 2.5 * len(text):
+                return out
+        print("[voice] Hindi-script rewrite: no model gave a usable answer — reading it as typed", flush=True)
+        return text
     except Exception as e:  # noqa: BLE001
         print(f"[voice] Hindi-script rewrite failed ({str(e)[:80]}) — reading it as typed", flush=True)
         return text
