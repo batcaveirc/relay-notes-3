@@ -4,6 +4,7 @@ answer read "Vikram: Vikram, the night is young". A conversation carries on
 without her name; her name for them only when needed."""
 import asyncio
 import os
+os.environ["TYPING_MAX_MS"] = "0"   # replies wait to look human live; tests want them now
 import sys
 import threading
 import time
@@ -70,6 +71,14 @@ b.get_channel_nicks = lambda ch="": {"@Vikram", "Umbra9", "MaverickSpirit90"}
 mark = b._recent["#batcave"][-2] if len(b._recent["#batcave"]) > 1 else None
 b._convo = {"vikram": ("#batcave", time.time(), mark)}
 check("'konsi baat' after somebody else turned to him is not hers", not b._in_convo("#batcave", "Vikram", "konsi baat"))
+
+# 2026-12-01: once anyone else has spoken since her answer, a line without her
+# name is not hers ("getting confused when i talk to some other user").
+b._recent["#batcave"].append(("Umbra9", "ok sure"))
+mark = b._recent["#batcave"][-1]
+b._convo = {"vikram": ("#batcave", time.time(), mark)}
+b._recent["#batcave"].append(("Ruchi", "lol same"))
+check("after someone else spoke, his next line is not taken as hers", not b._in_convo("#batcave", "Vikram", "haha true"))
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

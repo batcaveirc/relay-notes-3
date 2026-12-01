@@ -316,8 +316,10 @@ class IRCBridge:
         self._trivia_timer = None
         import os as _os
         self._nsfw = Nsfw(topic_of=self.get_topic,
+                          # The main room is always adult (owner, 2026-12-01: "make sure the
+                          # nsfw remains on for the room"); IRC_NSFW_ROOMS adds more.
                           adult_rooms=[r.strip() for r in
-                                       _os.getenv("IRC_NSFW_ROOMS", "").split(",") if r.strip()])
+                                       ("#batcave," + _os.getenv("IRC_NSFW_ROOMS", "")).split(",") if r.strip()])
         self._topics_lock = threading.Lock()
 
         # ── Outbound send queue ──────────────────────────────────────────────
@@ -1151,7 +1153,7 @@ class IRCBridge:
         self._away_last = now
         return True
 
-    _CONVO_SEC = 120
+    _CONVO_SEC = 90   # 2026-12-01: was 120 — less room to mistake a line for hers
 
     def _in_convo(self, irc_ch: str, nick: str, message: str) -> bool:
         """She answered this person here in the last two minutes, and this line
@@ -1168,6 +1170,12 @@ class IRCBridge:
         idx = next((i for i in range(len(cur) - 1, -1, -1) if cur[i] is mark), -1)
         mine = (self._nick or "").lower()
         if any(str(w).lower() != mine and self.is_one_of_ours(w) for w, _ in (cur[idx + 1:] if idx >= 0 else [])):
+            return False
+        # Anyone else spoke since her answer: no longer a two-person exchange, and
+        # a line without her name may well be to them (owner, 2026-12-01:
+        # "getting confused when i talk to some other user").
+        if any(str(w).lower() not in (mine, nick.lower()) and not self.is_one_of_ours(w)
+               for w, _ in (cur[idx + 1:] if idx >= 0 else [])):
             return False
         # Somebody else turned to them since (2026-12-01: MaverickSpirit said
         # "Vikram ... Bat karoge?", and "konsi baat" was to him, not to her).
@@ -1298,9 +1306,22 @@ class IRCBridge:
                 others_spoke = any(str(w).lower() not in (nick.lower(), mine) and not self.is_one_of_ours(w)
                                    for w, _ in since)
                 named = bool(chunks) and nick.lower() in chunks[0][:40].lower()
+                lines = []
                 for i, ch in enumerate(chunks):
                     lead = i == 0 and others_spoke and not named and not ch.lstrip().startswith("/me ")
-                    self._say_mirrored(irc_ch, f"{nick}: {ch}" if lead else ch)
+                    lines.append(f"{nick}: {ch}" if lead else ch)
+                # A few seconds to read and think, then typing at a person's pace
+                # (owner, 2026-12-01: "dont make them type too fast or else others
+                # will know they are bots"). TYPING_MAX_MS=0 for tests.
+                cap = float(os.getenv("TYPING_MAX_MS", "14000") or 0) / 1000
+                wait = min(cap, 2.5 + random.random() * 3.5 + len(one_line) / 6) if cap > 0 else 0
+                def _post(lines=lines):
+                    for ln in lines:
+                        self._say_mirrored(irc_ch, ln)
+                if wait:
+                    threading.Timer(wait, _post).start()
+                else:
+                    _post()
                 now_lines = list(self._recent.get(irc_ch.lower(), ()))
                 self.__dict__.setdefault("_convo", {})[nick.lower()] = (
                     irc_ch.lower(), time.time(), now_lines[-1] if now_lines else None)
@@ -2220,6 +2241,9 @@ class IRCBridge:
                 seen[why] = time.time()
                 print(f"[talk] dropped her own line ({why}): {text[:90]}", flush=True)
             return
+        # "/i ..." or any slash word except /me reached the room as text (owner,
+        # 2026-12-01). People type those into a client, never into chat.
+        text = re.sub(r"^(\s*(?:[^\s:]{2,30}:\s+)?)/(?!me\s)[a-z]{1,12}\s+", r"\1", text, flags=re.I)
         # "/me steals your chai" — an IRC action, like people do (owner, 2026-12-01).
         act = re.match(r"^\s*(?:[^\s:]{2,30}:\s+)?/me\s+(.+)$", text, re.S)
         if act:

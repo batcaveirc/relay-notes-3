@@ -38,6 +38,7 @@ c("a word that only contains the name → no", not b._owner_away_mention("#batca
 c("another room → no", not b._owner_away_mention("#emoji", "pinto", "where is vikram"))
 src = open("utils/irc_bridge.py").read()
 c("the away note reaches the model as a system note", "ask_luna(target, nick, message, note=_AWAY_NOTE)" in src
-  and "note=note), self.loop)" in src)
+  # 2026-12-01: the call moved inside answer() (repeat check); the note still goes in.
+  and "adult=adult, note=note)" in src)
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)
