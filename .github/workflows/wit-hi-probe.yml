@@ -1,0 +1,23 @@
+name: Wit Hindi probe
+# One-shot: can the Hindi Wit app's token (WIT_TOKEN_HI) speak Hindi?
+# This repo is PUBLIC: prints only locale names, counts, HTTP codes and sizes.
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          WIT_TOKEN_HI: ${{ secrets.WIT_TOKEN_HI }}
+        run: |
+          [ -n "$WIT_TOKEN_HI" ] || { echo "WIT_TOKEN_HI: not set"; exit 1; }
+          echo "Locales this token can speak:"
+          curl -s 'https://api.wit.ai/voices?v=20240304' -H "Authorization: Bearer $WIT_TOKEN_HI" \
+            | jq -r 'if type == "object" then (to_entries[] | "  \(.key): \(.value | length) voices") else "  (unexpected reply)" end'
+          v=$(curl -s 'https://api.wit.ai/voices?v=20240304' -H "Authorization: Bearer $WIT_TOKEN_HI" \
+            | jq -r '[to_entries[] | select(.key | startswith("hi")) | .value[] | select(.gender == "female") | .name][0] // empty')
+          [ -n "$v" ] || { echo "No Hindi voice for this token."; exit 0; }
+          echo "Hindi female voice: $v"
+          code=$(curl -s -o a.mp3 -w '%{http_code}' -X POST 'https://api.wit.ai/synthesize?v=20240304' \
+            -H "Authorization: Bearer $WIT_TOKEN_HI" -H 'Content-Type: application/json' -H 'Accept: audio/mpeg' \
+            -d "{\"q\":\"तुम कैसे हो, आज क्या कर रहे हो?\",\"voice\":\"$v\"}")
+          echo "Hindi speech: HTTP $code, $(wc -c < a.mp3) bytes"
