@@ -83,10 +83,15 @@ IRC_NICK_ROTATE       = os.getenv("IRC_NICK_ROTATE", "on").strip().lower() not i
 # is the NAME; "add a number on back of it to avoid any conflicts" is what
 # happens when that name turns out to be taken. Luna47 every time is only the
 # second half. IRC_NICK_POOL replaces this list entirely.
+# 2026-12-01 owner: "since one is hindi speaking bot keep those names
+# accordingly they should be hindi ones like darkclaw has english ones". Her
+# Hindi voice is edge-tts Swara. Every name here was checked against the 3,257
+# nicks in the room's Discord record (16-30 Nov): none is worn by a regular, so
+# "Gauri42" is never taken for an impostor of somebody — sneha, kavya, priya,
+# shreya and the rest were left out for exactly that reason.
 IRC_DEFAULT_NAMES     = [
-    "Selene", "Carmilla", "Lilith", "Nyx", "Hecate", "Noctua", "Vesper",
-    "Umbra", "Cynthia", "Phoebe", "Sable", "Stella", "Astra", "Eclipse",
-    "Nocturne", "Starling", "Nightjar", "Evenfall", "Duskfall", "Moonveil",
+    "Aarohi", "Avni", "Bhavna", "Charu", "Jhanvi", "Kajal", "Vandana", "Chhavi",
+    "Damini", "Gauri", "Himani", "Madhuri", "Nandini", "Rhea", "Sanya", "Urvi",
 ]
 IRC_NICK_POOL         = [n.strip() for n in os.getenv("IRC_NICK_POOL", "").split(",") if n.strip()]
 # Connect-time nick variation. When ON, each new RUN starts under a random

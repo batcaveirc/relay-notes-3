@@ -99,7 +99,9 @@ from utils import moods as _m                                   # noqa: E402
 from datetime import datetime as _dt, timezone as _tz, timedelta as _td  # noqa: E402
 _base = _dt(2026, 9, 24, tzinfo=_tz.utc)
 c("a mood holds steady for hours, not messages",
-  _m.name(_base + _td(hours=1)) == _m.name(_base + _td(hours=3)),
+  # 2026-12-01: blocks went from 4 h to 3 h (more variety, owner asked for
+  # different moods); hours 0 and 2 still sit in one block.
+  _m.name(_base + _td(hours=0)) == _m.name(_base + _td(hours=2, minutes=50)),
   "lurching mid-conversation is worse than being flat")
 _day = [_m.name(_base + _td(hours=h)) for h in range(0, 24, 4)]
 c("and the day runs through several different ones",
