@@ -125,7 +125,22 @@ async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str
 # Wit.ai (Meta) speech, tried first when WIT_TOKEN is set (owner, 2026-12-01).
 # English voices only; it answers in MP3 directly. A different voice from
 # DarkClaw's so the two bots do not sound like one person.
-WIT_VOICE = os.getenv("WIT_VOICE", "wit$Remi")
+WIT_VOICE = os.getenv("WIT_VOICE") or "wit$Remi"
+
+
+def wit_extras() -> dict:
+    """Wit's own controls from repo variables: WIT_STYLE (default, soft, formal,
+    fast, projected), WIT_SPEED and WIT_PITCH (Wit's scale, 100 = normal)."""
+    x = {}
+    if os.getenv("WIT_STYLE"):
+        x["style"] = os.getenv("WIT_STYLE")
+    for k, env in (("speed", "WIT_SPEED"), ("pitch", "WIT_PITCH")):
+        try:
+            if os.getenv(env):
+                x[k] = int(float(os.getenv(env)))
+        except ValueError:
+            print(f"[voice] {env} is not a number — ignored", flush=True)
+    return x
 
 
 async def wit_audio(s: aiohttp.ClientSession, text: str) -> bytes:
@@ -136,7 +151,7 @@ async def wit_audio(s: aiohttp.ClientSession, text: str) -> bytes:
     try:
         async with s.post("https://api.wit.ai/synthesize?v=20240304",
                           headers={"Authorization": f"Bearer {token}", "Accept": "audio/mpeg"},
-                          json={"q": text[:280], "voice": WIT_VOICE}) as r:
+                          json={"q": text[:280], "voice": WIT_VOICE, **wit_extras()}) as r:
             if r.status != 200:
                 print(f"[voice] Wit.ai refused (HTTP {r.status} {(await r.text())[:90]})", flush=True)
                 return b""
@@ -152,10 +167,12 @@ async def wit_audio(s: aiohttp.ClientSession, text: str) -> bytes:
 
 async def make_clip(text: str, rnd=None) -> dict:
     """Speech for `text`, uploaded; returns {url, size, type}. Wit.ai and Groq are
-    picked at random (owner, 2026-12-01: "keep groq and wit.ai interchangeable
-    randomly"); whichever goes first, the other covers its failure."""
+    tried first and Groq covers a failure (WIT_SHARE mixes them at random)."""
     import random
-    wit_first = (rnd or random.random)() < float(os.getenv("WIT_SHARE", "0.5") or 0.5)
+    # Wit first, Groq the fallback (owner, 2026-12-01, after first asking for a
+    # random mix). WIT_SHARE < 1 brings the mix back; an unset variable is "".
+    share = (os.getenv("WIT_SHARE") or "").strip()
+    wit_first = (rnd or random.random)() < (float(share) if share else 1.0)
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
         if wit_first:
             wit = await wit_audio(s, text)

@@ -1,4 +1,4 @@
-"""Wit.ai and Groq are picked at random; either covers the other's failure
+"""Wit.ai first, Groq the fallback; WIT_SHARE mixes them at random
 (owner, 2026-12-01). Fake HTTP session, no network, no real token."""
 import asyncio, os, sys
 os.environ["WIT_TOKEN"] = "test-token"; os.environ["GROQ_API_KEY"] = "g"
@@ -40,10 +40,14 @@ async def main():
     c("Wit picked: an mp3 from Wit, Groq not asked", got.get("type") == "audio/mpeg" and not any("groq" in u for u in calls), str(calls))
     got, calls = await run(401, 200, 0.0)
     c("Wit picked and refusing: Groq covers it", any("groq" in u for u in calls) and "url" in got, str(got))
+    os.environ["WIT_SHARE"] = "0.5"   # the random-mix mode
     got, calls = await run(200, 400, 0.9)
     c("Groq picked and refusing: Wit covers it", calls[0].find("groq") >= 0 and calls[-1].find("wit.ai") >= 0 and "url" in got, str(calls))
     got, calls = await run(200, 200, 0.9)
     c("Groq picked and fine: Wit not asked", not any("wit.ai" in u for u in calls))
+    os.environ["WIT_SHARE"] = ""
+    got, calls = await run(200, 200, 0.99)
+    c("by default (no WIT_SHARE) Wit goes first — Groq is the fallback", "wit.ai" in calls[0], str(calls))
 
 asyncio.run(main())
 print(f"\n{fails} FAILED" if fails else "\nALL PASS"); sys.exit(1 if fails else 0)
