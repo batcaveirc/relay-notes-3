@@ -170,10 +170,14 @@ async def wit_audio(s: aiohttp.ClientSession, text: str) -> bytes:
 # browser's read-aloud voices, no key. Unofficial, so it is never the only
 # voice: Wit and Groq stay behind it.
 EDGE_VOICE_HI = os.getenv("EDGE_VOICE_HI") or "hi-IN-SwaraNeural"
+# Her ENGLISH lines too (owner, 2026-12-01: "the indian bot sent voice of english
+# woman which is not accurate for her"). Wit.ai only has US/CA/GB voices; Neerja
+# is an Indian woman speaking English, and was proven on a GitHub runner.
+EDGE_VOICE_EN = os.getenv("EDGE_VOICE_EN") or "en-IN-NeerjaNeural"
 _edge_warned = False
 
 
-async def edge_audio(text: str) -> bytes:
+async def edge_audio(text: str, voice: str = "") -> bytes:
     """MP3 bytes from edge-tts, or b"" (reason printed once) so the next voice answers."""
     global _edge_warned
     try:
@@ -185,7 +189,7 @@ async def edge_audio(text: str) -> bytes:
         return b""
     try:
         data = b""
-        async for chunk in edge_tts.Communicate(text[:280], EDGE_VOICE_HI).stream():
+        async for chunk in edge_tts.Communicate(text[:280], voice or EDGE_VOICE_HI).stream():
             if chunk.get("type") == "audio":
                 data += chunk["data"]
     except Exception as e:  # noqa: BLE001
@@ -198,14 +202,15 @@ async def edge_audio(text: str) -> bytes:
 
 
 async def make_clip(text: str, rnd=None) -> dict:
-    """Hindi/Hinglish: edge-tts first. Otherwise Wit.ai first. Either way the
-    rest cover a failure, Groq last."""
+    """edge-tts first (an Indian woman's voice: Swara for Hindi, Neerja for
+    English); Wit.ai, then Groq, cover a failure."""
     from utils.lang import is_hindi
-    if is_hindi(text):
-        hi = await edge_audio(text)
-        if hi:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
-                return await upload_clip(s, hi, "voice.mp3", "audio/mpeg")
+    # Always an Indian woman's voice first: Swara for Hindi/Hinglish, Neerja for
+    # English. Wit.ai and Groq (American voices) only if edge-tts is down.
+    data = await edge_audio(text, EDGE_VOICE_HI if is_hindi(text) else EDGE_VOICE_EN)
+    if data:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+            return await upload_clip(s, data, "voice.mp3", "audio/mpeg")
     return await _english_clip(text, rnd)
 
 

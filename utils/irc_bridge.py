@@ -227,6 +227,13 @@ def numeric(line: str) -> str:
 
 
 
+_ACTION_GAP_SEC = 15 * 60
+_ACTION_CHANCE = float(os.getenv("ACTION_CHANCE", "0.25") or 0.25)
+_ACTION_HINT = ("This time you MAY (only if it fits naturally) answer with an action instead of words, "
+                "the way people on IRC do: start your line with /me, e.g. '/me steals vikram's chai' or "
+                "'/me throws a pillow at him'. Short and playful. Never write actions in asterisks.")
+
+
 def _names_someone(words, others) -> bool:
     """Does the line address somebody else in the room? By full nick, or by the
     part of it people actually type: "spirit" for MaverickSpirit90 (owner's
@@ -1292,7 +1299,7 @@ class IRCBridge:
                                    for w, _ in since)
                 named = bool(chunks) and nick.lower() in chunks[0][:40].lower()
                 for i, ch in enumerate(chunks):
-                    lead = i == 0 and others_spoke and not named
+                    lead = i == 0 and others_spoke and not named and not ch.lstrip().startswith("/me ")
                     self._say_mirrored(irc_ch, f"{nick}: {ch}" if lead else ch)
                 now_lines = list(self._recent.get(irc_ch.lower(), ()))
                 self.__dict__.setdefault("_convo", {})[nick.lower()] = (
@@ -1305,6 +1312,10 @@ class IRCBridge:
             mine = "|".join(re.escape(n) for n in {self._nick.lower(), config.IRC_NICK.lower()} if n)
             ask_text = re.sub(rf"^\s*(?:{mine})\s*[:,]?\s*", "", prompt, flags=re.I).strip() or prompt
             adult = self._nsfw.room_is_adult(irc_ch)
+            # Now and then she may DO something instead of saying it (/me), the way
+            # people in the room do — at most once in 15 minutes, and only sometimes.
+            if time.time() - getattr(self, "_last_action_at", 0) > _ACTION_GAP_SEC and random.random() < _ACTION_CHANCE:
+                note = (note + "\n" if note else "") + _ACTION_HINT
             me_low = (self._nick or "").lower()
             ours = [m for w, m in list(self._recent.get(irc_ch.lower(), ()))[-40:] if str(w).lower() == me_low]
 
@@ -2210,6 +2221,22 @@ class IRCBridge:
             if time.time() - seen.get(why, 0) > 60:
                 seen[why] = time.time()
                 print(f"[talk] dropped her own line ({why}): {text[:90]}", flush=True)
+            return
+        # "/me steals your chai" — an IRC action, like people do (owner, 2026-12-01).
+        act = re.match(r"^\s*(?:[^\s:]{2,30}:\s+)?/me\s+(.+)$", text, re.S)
+        if act:
+            body = " ".join(act.group(1).split())[:300]
+            self._last_action_at = time.time()
+            self._queue(irc_channel, f"\x01ACTION {body}\x01")
+            try:
+                self._recent.setdefault(irc_channel.lower(), deque(maxlen=_RECENT_LINES)).append(
+                    (self._nick or config.IRC_NICK, f"/me {body}"))
+                disc_ch = self.get_discord_for_irc(irc_channel)
+                if disc_ch is not None and relay_state.is_enabled(RELAY_TO_DISCORD):
+                    self._relay_to_discord(f"**[{_room_label(irc_channel)}]** *{self._nick or config.IRC_NICK} {body}*",
+                                           discord_channel=disc_ch)
+            except Exception as e:  # noqa: BLE001
+                print(f"[irc_bridge] action mirror failed: {e}", flush=True)
             return
         styled = text
         # Fonts on SOME lines (FONT_CHANCE, default 0.3): half of everything the

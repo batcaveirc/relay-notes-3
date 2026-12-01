@@ -53,16 +53,23 @@ async def hindi():
     calls = []
     av.aiohttp.ClientSession = lambda **kw: Sess(200, 200, calls)
     real = av.edge_audio
-    async def edge_ok(t): calls.append("edge"); return b"\x02" * 500
-    async def edge_down(t): calls.append("edge"); return b""
+    async def edge_ok(t, v=""): calls.append("edge"); return b"\x02" * 500
+    async def edge_down(t, v=""): calls.append("edge"); return b""
     av.edge_audio = edge_ok
     await av.make_clip("arre yaar kya hua, aaj der kyun", rnd=lambda: 0.0)
     c("a Hinglish line goes to the Hindi voice (edge-tts), not Wit", calls == ["edge"], str(calls))
+    # CHANGED ON PURPOSE 2026-12-01: English lines go to edge-tts too (Neerja,
+    # an Indian woman's English voice) - Wit.ai's voices are American/British.
+    voices = []
+    async def edge_rec(t, v=""): voices.append(v); calls.append("edge"); return b"\x02" * 500
+    av.edge_audio = edge_rec
     calls.clear(); await av.make_clip("how was your day", rnd=lambda: 0.0)
-    c("an English line never asks edge-tts", "edge" not in calls and any("wit.ai" in u for u in calls), str(calls))
+    c("an English line gets the Indian English voice (Neerja), not Wit", calls == ["edge"] and voices[-1] == av.EDGE_VOICE_EN, str((calls, voices)))
+    await av.make_clip("arre yaar kya hua", rnd=lambda: 0.0)
+    c("a Hinglish line gets the Hindi voice (Swara)", voices[-1] == av.EDGE_VOICE_HI, str(voices))
     av.edge_audio = edge_down; calls.clear()
     got = await av.make_clip("तुम कैसे हो", rnd=lambda: 0.0)
-    c("edge-tts down: a Hindi line still gets a voice (Wit/Groq)", "url" in got and any("wit.ai" in u for u in calls), str(calls))
+    c("edge-tts down: a line still gets a voice (Wit/Groq)", "url" in got and any("wit.ai" in u for u in calls), str(calls))
     av.edge_audio = real
 
 asyncio.run(main())
