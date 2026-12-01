@@ -230,8 +230,9 @@ def numeric(line: str) -> str:
 _ACTION_GAP_SEC = 15 * 60
 _ACTION_CHANCE = float(os.getenv("ACTION_CHANCE", "0.25") or 0.25)
 _ACTION_HINT = ("This time you MAY (only if it fits naturally) answer with an action instead of words, "
-                "the way people on IRC do: start your line with /me, e.g. '/me steals vikram's chai' or "
-                "'/me throws a pillow at him'. Short and playful. Never write actions in asterisks.")
+                "the way people on IRC do: the line STARTS with /me and nothing before it (no name), written "
+                "about yourself in the third person - '/me steals vikram's chai', '/me throws a pillow at him', "
+                "'/me tucks her hair behind her ear' (never 'my'). Short and playful. Never write actions in asterisks.")
 
 
 def _names_someone(words, others) -> bool:
@@ -1308,7 +1309,7 @@ class IRCBridge:
                 named = bool(chunks) and nick.lower() in chunks[0][:40].lower()
                 lines = []
                 for i, ch in enumerate(chunks):
-                    lead = i == 0 and others_spoke and not named and not ch.lstrip().startswith("/me ")
+                    lead = i == 0 and others_spoke and not named and not re.search(r"(^|\s)/me\s", ch, re.I)
                     lines.append(f"{nick}: {ch}" if lead else ch)
                 # A few seconds to read and think, then typing at a person's pace
                 # (owner, 2026-12-01: "dont make them type too fast or else others
@@ -2245,9 +2246,12 @@ class IRCBridge:
         # 2026-12-01). People type those into a client, never into chat.
         text = re.sub(r"^(\s*(?:[^\s:]{2,30}:\s+)?)/(?!me\s)[a-z]{1,12}\s+", r"\1", text, flags=re.I)
         # "/me steals your chai" — an IRC action, like people do (owner, 2026-12-01).
-        act = re.match(r"^\s*(?:[^\s:]{2,30}:\s+)?/me\s+(.+)$", text, re.S)
+        # ANYWHERE in the line (2026-12-01: "roya koji /me tucking my hair ..." went
+        # out as text on DarkClaw — the AI put a name first). The name is dropped.
+        act = re.search(r"(?:^|\s)/me\s+(.+)$", text, re.S | re.I)
         if act:
-            body = " ".join(act.group(1).split())[:300]
+            body = " ".join(act.group(1).split())
+            body = re.sub(r"\bmy\b", "her", re.sub(r"\bmyself\b", "herself", body, flags=re.I), flags=re.I)[:300]
             self._last_action_at = time.time()
             self._queue(irc_channel, f"\x01ACTION {body}\x01")
             try:
