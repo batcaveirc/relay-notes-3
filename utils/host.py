@@ -65,7 +65,7 @@ GREETING = re.compile(
 ICEBREAKERS = (
     "{a}, {b} — which song would you play for this room right now?",
     "ok {a} and {b}: best street food you've ever had, go",
-    "{a}, {b} — books or movies, and why are you wrong 😄",
+    "{a}, {b} — chai or coffee, and why are you wrong 😄",
     "question for {a} and {b}: what's something you got way too into this year?",
     "{a} {b} — rain or winter? defend your answer",
     "so {a}, {b}: dream holiday, no budget?",
@@ -444,7 +444,7 @@ class Host:
                   + (f" and get them talking with {other} (name both): a fresh, personal question for "
                      f"the two of them, or a hook from the recent chat." if other
                      else ", and ask them something fresh and personal.")
-                  + " Under 16 words. No explanation. Only mention things that are IN the recent lines — "
+                  + " Under 16 words. Never bring up TV shows or serials - food, chai, weather, traffic, music instead. No explanation. Only mention things that are IN the recent lines — "
                     "never invent what anyone said, posted or did." + self._dont_repeat())
         first = re.split(r",| and ", who)[0].strip()
         s["busy"] = True
@@ -482,7 +482,7 @@ class Host:
         prompt = (opening +
                   f"Say ONE short, casual line, like a friendly regular would, that gets {a} and {b} "
                   f"talking to EACH OTHER — a fresh, specific question or a playful observation (use "
-                  f"something either said if you can). Name both. Under 14 words. No greeting, no "
+                  f"something either said if you can). Name both. Under 14 words. Never TV shows or serials. No greeting, no "
                   f"explanation. Only mention things that are IN the recent lines — never invent what "
                   f"anyone said, posted or did." + self._dont_repeat())
         s["busy"] = True
