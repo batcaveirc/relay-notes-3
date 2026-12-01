@@ -1222,6 +1222,13 @@ class IRCBridge:
         if memory:
             context = (context + "\n\n" if context else "") \
                 + f"What {nick} has said recently (you remember them from this and nearby rooms):\n{memory}"
+        try:
+            from utils.regulars import prompt_line
+            known = prompt_line(nick)
+            if known:
+                context = (context + "\n\n" if context else "") + known
+        except Exception as e:  # noqa: BLE001 — notes must never block an answer
+            print(f"[regulars] {e}", flush=True)
         # Grounding (added 2026-10-08): the AI was happily inventing room names
         # and user histories when asked ("which rooms are you in" → "the midnight
         # playlist chatroom"; "tell me about pinno" → made-up biography). The
