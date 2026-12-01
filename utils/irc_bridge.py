@@ -1139,6 +1139,9 @@ class IRCBridge:
         c = getattr(self, "_convo", {}).get(nick.lower())
         if not c or c[0] != irc_ch.lower() or time.time() - c[1] > self._CONVO_SEC:
             return False
+        # ".speak …", ",img …", "!!yt …": a command for one of the bots, not a line to her.
+        if re.match(r"^\s*(!!|\$\$?|[.,])[a-z]{2,}", message, re.I):
+            return False
         # If DarkClaw spoke since her answer, the conversation moved on to it.
         cur = list(self._recent.get(irc_ch.lower(), ()))
         mark = c[2] if len(c) > 2 else None

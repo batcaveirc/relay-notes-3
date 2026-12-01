@@ -97,8 +97,10 @@ jobs:
           WIT_SPEED: ${{ vars.WIT_SPEED }}
           WIT_PITCH: ${{ vars.WIT_PITCH }}
           WIT_SHARE: ${{ vars.WIT_SHARE }}
-          GROQ_MODEL: ${{ secrets.GROQ_MODEL || 'openai/gpt-oss-20b' }}
-          GROQ_MODEL_FALLBACK: ${{ secrets.GROQ_MODEL_FALLBACK || 'openai/gpt-oss-120b' }}
+          # 2026-12-01: the bigger model leads. On 20b she wrote "Tum hai na",
+          # called Vikram "bhai" and answered "dono hi laundiya" with nonsense.
+          GROQ_MODEL: ${{ secrets.GROQ_MODEL || 'openai/gpt-oss-120b' }}
+          GROQ_MODEL_FALLBACK: ${{ secrets.GROQ_MODEL_FALLBACK || 'openai/gpt-oss-20b' }}
           # Fallback tanks on separate meters: when Groq's day is spent (429 =
           # "too many questions"), ask() falls through to these instead of going
           # silent. Dormant until the matching secret is set — no key, no calls.
