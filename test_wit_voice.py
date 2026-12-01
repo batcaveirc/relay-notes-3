@@ -1,0 +1,49 @@
+"""Wit.ai and Groq are picked at random; either covers the other's failure
+(owner, 2026-12-01). Fake HTTP session, no network, no real token."""
+import asyncio, os, sys
+os.environ["WIT_TOKEN"] = "test-token"; os.environ["GROQ_API_KEY"] = "g"
+from utils import autovoice as av
+
+fails = 0
+def c(name, ok, d=""):
+    global fails
+    fails += 0 if ok else 1
+    print(f"  [{'PASS' if ok else 'FAIL'}] {name}{'' if ok or not d else ' — ' + d}")
+
+class Resp:
+    def __init__(self, status, body=b"\x01" * 500): self.status, self.body = status, body
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    async def read(self): return self.body
+    async def text(self): return "nope"
+
+class Sess:
+    def __init__(self, wit, groq, calls): self.wit, self.groq, self.calls = wit, groq, calls
+    async def __aenter__(self): return self
+    async def __aexit__(self, *a): return False
+    def post(self, url, **kw):
+        self.calls.append(url)
+        return Resp(self.wit if "wit.ai" in url else self.groq)
+
+async def run(wit, groq, r):
+    calls = []
+    av.aiohttp.ClientSession = lambda **kw: Sess(wit, groq, calls)
+    async def up(s, data, name, typ): return {"url": "https://x/" + name, "size": len(data), "type": typ}
+    async def mp3(d): return d
+    av.upload_clip, av.to_mp3 = up, mp3
+    try: got = await av.make_clip("hello there", rnd=lambda: r)
+    except Exception as e: got = {"err": str(e)}
+    return got, calls
+
+async def main():
+    got, calls = await run(200, 400, 0.0)
+    c("Wit picked: an mp3 from Wit, Groq not asked", got.get("type") == "audio/mpeg" and not any("groq" in u for u in calls), str(calls))
+    got, calls = await run(401, 200, 0.0)
+    c("Wit picked and refusing: Groq covers it", any("groq" in u for u in calls) and "url" in got, str(got))
+    got, calls = await run(200, 400, 0.9)
+    c("Groq picked and refusing: Wit covers it", calls[0].find("groq") >= 0 and calls[-1].find("wit.ai") >= 0 and "url" in got, str(calls))
+    got, calls = await run(200, 200, 0.9)
+    c("Groq picked and fine: Wit not asked", not any("wit.ai" in u for u in calls))
+
+asyncio.run(main())
+print(f"\n{fails} FAILED" if fails else "\nALL PASS"); sys.exit(1 if fails else 0)

@@ -122,37 +122,86 @@ async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str
     raise RuntimeError("every upload host refused — " + "; ".join(errs))
 
 
-async def make_clip(text: str) -> dict:
-    """Groq speech for `text`, uploaded; returns {url, size, type}. Raises with the reason."""
+# Wit.ai (Meta) speech, tried first when WIT_TOKEN is set (owner, 2026-12-01).
+# English voices only; it answers in MP3 directly. A different voice from
+# DarkClaw's so the two bots do not sound like one person.
+WIT_VOICE = os.getenv("WIT_VOICE", "wit$Remi")
+
+
+async def wit_audio(s: aiohttp.ClientSession, text: str) -> bytes:
+    """MP3 bytes from Wit.ai, or b"" (with the reason printed) so Groq answers."""
+    token = os.getenv("WIT_TOKEN", "").strip()
+    if not token:
+        return b""
+    try:
+        async with s.post("https://api.wit.ai/synthesize?v=20240304",
+                          headers={"Authorization": f"Bearer {token}", "Accept": "audio/mpeg"},
+                          json={"q": text[:280], "voice": WIT_VOICE}) as r:
+            if r.status != 200:
+                print(f"[voice] Wit.ai refused (HTTP {r.status} {(await r.text())[:90]})", flush=True)
+                return b""
+            data = await r.read()
+    except Exception as e:  # noqa: BLE001
+        print(f"[voice] Wit.ai failed ({e})", flush=True)
+        return b""
+    if len(data) < 100:
+        print("[voice] Wit.ai returned no audio", flush=True)
+        return b""
+    return data
+
+
+async def make_clip(text: str, rnd=None) -> dict:
+    """Speech for `text`, uploaded; returns {url, size, type}. Wit.ai and Groq are
+    picked at random (owner, 2026-12-01: "keep groq and wit.ai interchangeable
+    randomly"); whichever goes first, the other covers its failure."""
+    import random
+    wit_first = (rnd or random.random)() < float(os.getenv("WIT_SHARE", "0.5") or 0.5)
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+        if wit_first:
+            wit = await wit_audio(s, text)
+            if wit:
+                return await upload_clip(s, wit, "voice.mp3", "audio/mpeg")
+            return await _groq_clip(s, text)
+        try:
+            return await _groq_clip(s, text)
+        except Exception as e:  # noqa: BLE001
+            wit = await wit_audio(s, text)
+            if not wit:
+                raise
+            print(f"[voice] Groq failed ({str(e)[:80]}) — Wit.ai answered", flush=True)
+            return await upload_clip(s, wit, "voice.mp3", "audio/mpeg")
+
+
+async def _groq_clip(s: aiohttp.ClientSession, text: str) -> dict:
+    """Groq Orpheus speech, converted to MP3 and uploaded. Raises with the reason."""
     # Every key we hold: voice needs the Orpheus terms accepted by the org that
     # OWNS the key, and keys can come from different Groq accounts.
     keys = list(dict.fromkeys(k.strip() for k in (os.getenv("GROQ_API_KEY", ""), os.getenv("GROQ_API_KEY_2", ""),
                                                    os.getenv("GROQ_API_KEY1", "")) if k and k.strip()))
     if not keys:
-        raise RuntimeError("no GROQ_API_KEY")
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
-        data, errs = b"", []
-        for i, key in enumerate(keys, 1):
-            async with s.post("https://api.groq.com/openai/v1/audio/speech",
-                              headers={"Authorization": f"Bearer {key}"},
-                              json={"model": VOICE_MODEL, "voice": VOICE, "input": text[:200],
-                                    "response_format": "wav"}) as r:
-                if r.status == 200:
-                    data = await r.read()
-                    break
-                errs.append(f"key {i}: HTTP {r.status} {(await r.text())[:90]}")
-        if not data:
-            raise RuntimeError("Groq voice refused on every key — " + " | ".join(errs))
-        if len(data) < 100:
-            raise RuntimeError("Groq returned no audio")
-        # Owner 2026-11-30: a .wav link only offers a download; .mp3 plays.
-        # Orpheus only speaks WAV, so convert; post the wav only if that fails.
-        name, typ = "voice.wav", "audio/wav"
-        try:
-            data, name, typ = await to_mp3(data), "voice.mp3", "audio/mpeg"
-        except Mp3Error as e:
-            print(f"[voice] mp3 conversion failed, posting wav: {e}", flush=True)
-        return await upload_clip(s, data, name, typ)
+        raise RuntimeError("no WIT_TOKEN or GROQ_API_KEY")
+    data, errs = b"", []
+    for i, key in enumerate(keys, 1):
+        async with s.post("https://api.groq.com/openai/v1/audio/speech",
+                          headers={"Authorization": f"Bearer {key}"},
+                          json={"model": VOICE_MODEL, "voice": VOICE, "input": text[:200],
+                                "response_format": "wav"}) as r:
+            if r.status == 200:
+                data = await r.read()
+                break
+            errs.append(f"key {i}: HTTP {r.status} {(await r.text())[:90]}")
+    if not data:
+        raise RuntimeError("Groq voice refused on every key — " + " | ".join(errs))
+    if len(data) < 100:
+        raise RuntimeError("Groq returned no audio")
+    # Owner 2026-11-30: a .wav link only offers a download; .mp3 plays.
+    # Orpheus only speaks WAV, so convert; post the wav only if that fails.
+    name, typ = "voice.wav", "audio/wav"
+    try:
+        data, name, typ = await to_mp3(data), "voice.mp3", "audio/mpeg"
+    except Mp3Error as e:
+        print(f"[voice] mp3 conversion failed, posting wav: {e}", flush=True)
+    return await upload_clip(s, data, name, typ)
 
 
 async def upload_clip(s: aiohttp.ClientSession, data: bytes, name: str, typ: str) -> dict:
