@@ -60,7 +60,17 @@ async def no_key(prompt): raise media.SetupError("pictures are not set up (CLOUD
 media.image = no_key
 notices.clear()
 b.try_media_command("#batcave", "Vikram", f"{p}img a lighthouse"); time.sleep(0.3)
-check("no Cloudflare key: the owner is told which", any("CLOUDFLARE" in t for n, t in notices if n == "Vikram"), notices)
+# CHANGED ON PURPOSE 2026-12-01 (owner: "it shouldnt show what ai it uses"):
+# the owner is told a key is missing, never which service or its raw error.
+check("no key: the owner is told a key is missing, without naming the service",
+      any("key is missing" in t for n, t in notices if n == "Vikram") and not any("CLOUDFLARE" in t.upper() for n, t in notices), notices)
+async def nsfw(prompt): raise RuntimeError('Cloudflare HTTP 400 {"errors":[{"message":"AiError: AiError: Input prompt contains NSFW content."}]}')
+media.image = nsfw
+notices.clear()
+b.try_media_command("#batcave", "Vikram", f"{p}img something"); time.sleep(0.3)
+check("a refused picture says why in plain words, no service name, no JSON",
+      any("too explicit" in t for n, t in notices) and not any(("cloudflare" in t.lower()) or ("{" in t) for n, t in notices), notices)
+media.image = no_key
 notices.clear()
 b.try_media_command("#batcave", "meera", f"{p}speak x") ; b._media_limits = media.Limiter()
 b.try_media_command("#batcave", "meera", f"{p}img a lighthouse"); time.sleep(0.3)

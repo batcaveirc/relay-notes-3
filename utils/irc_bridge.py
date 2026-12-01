@@ -2031,12 +2031,10 @@ class IRCBridge:
                 url, clip = f.result()
             except Exception as e:  # noqa: BLE001
                 print(f"[media] {'img' if is_img else 'speak'} failed: {e}", flush=True)
-                if isinstance(e, media.SetupError):
-                    self._notice(nick, f"Not set up yet — {e}." if owner else "That is not available right now.")
-                else:
-                    self._notice(nick, f"It failed: {str(e)[:220]}" if owner else
-                                 ("The picture did not come out" if is_img else "The voice did not come out")
-                                 + " — try again in a minute.")
+                # A plain reason, never the raw error: it named the service and
+                # pasted its JSON (owner, 2026-12-01: "it shouldnt show what ai it
+                # uses"). The full error is in the run log line above.
+                self._notice(nick, media.fail_line(e, is_img, owner))
                 return
             # Plain lines: a colour code closed right after a link can be read as part of it.
             if is_img:

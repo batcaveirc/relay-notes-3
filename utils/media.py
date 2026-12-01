@@ -75,3 +75,17 @@ async def image(prompt: str) -> str:
             raise RuntimeError("Cloudflare returned no image")
         clip = await upload_clip(s, base64.b64decode(b64), "img.jpg", "image/jpeg")
         return clip["url"]
+
+
+def fail_line(e: Exception, is_img: bool, owner: bool) -> str:
+    """A plain reason for a failed .img / .speak — never the service or its raw error."""
+    m = str(e or "")
+    what = "picture" if is_img else "voice clip"
+    if re.search(r"nsfw|explicit|unsafe|safety|policy|flagged", m, re.I):
+        return f"That {what} got blocked as too explicit — try wording it differently."
+    if isinstance(e, SetupError):
+        return (f"{'Pictures' if is_img else 'Voice'} are not set up yet — a key is missing (details in the run log)."
+                if owner else "That is not available right now.")
+    if re.search(r"\b(402|429)\b|quota|rate.?limit|credit|balance|too many", m, re.I):
+        return f"Out of free {what}s for now — try again later."
+    return f"The {what} did not come out — try again in a minute."
