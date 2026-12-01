@@ -1162,6 +1162,13 @@ class IRCBridge:
         mine = (self._nick or "").lower()
         if any(str(w).lower() != mine and self.is_one_of_ours(w) for w, _ in (cur[idx + 1:] if idx >= 0 else [])):
             return False
+        # Somebody else turned to them since (2026-12-01: MaverickSpirit said
+        # "Vikram ... Bat karoge?", and "konsi baat" was to him, not to her).
+        who = re.sub(r"[^a-z0-9_]", "", nick.lower())
+        if who and any(str(w).lower() not in (mine, nick.lower()) and not self.is_one_of_ours(w)
+                       and re.search(rf"(^|[^a-z0-9_]){re.escape(who)}", str(m).lower())
+                       for w, m in (cur[idx + 1:] if idx >= 0 else [])):
+            return False
         words = {w for w in re.split(r"[^a-z0-9_^|\-]+", message.lower()) if len(w) >= 3}
         me = (self._nick or "").lower()
         others = {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(irc_ch)} - {me, nick.lower(), ""}
@@ -1223,10 +1230,17 @@ class IRCBridge:
             context = (context + "\n\n" if context else "") \
                 + f"What {nick} has said recently (you remember them from this and nearby rooms):\n{memory}"
         try:
-            from utils.regulars import prompt_line
+            from utils.regulars import prompt_line, note_for
             known = prompt_line(nick)
             if known:
                 context = (context + "\n\n" if context else "") + known
+            # And anyone they ASK about (2026-12-01: "what do you know about
+            # maverickspirit" got "i dont have any info"). Up to two names.
+            asked = [w for w in dict.fromkeys(re.findall(r"[A-Za-z][A-Za-z0-9_\-^|]{2,}", prompt))
+                     if w.lower() not in (nick.lower(), (self._nick or "").lower()) and note_for(w)][:2]
+            for w in asked:
+                context += (f"\n\nYou also know {w} from the room: {note_for(w)}. If asked about them, "
+                            "say what you know casually in your own words, like a friend would.")
         except Exception as e:  # noqa: BLE001 — notes must never block an answer
             print(f"[regulars] {e}", flush=True)
         # Grounding (added 2026-10-08): the AI was happily inventing room names
@@ -1307,6 +1321,14 @@ class IRCBridge:
                                   note=(note + "\n" + extra) if note else extra)
                     if r and is_repeat(r, ours):
                         print(f"[irc_bridge] dropped a reply to {nick} — it was something I had already said", flush=True)
+                        return None
+                # Never a made-up link (2026-12-01: DarkClaw posted a "placeholder" one).
+                if r and re.search(r"https?://|www\.", r):
+                    seen = " ".join(m for _, m in list(self._recent.get(irc_ch.lower(), ())))
+                    r = re.sub(r"\b(https?://|www\.)\S+", lambda u: u.group(0) if u.group(0) in seen else "", r)
+                    r = re.sub(r"\((just )?(a )?placeholder[^)]*\)", "", r, flags=re.I)
+                    r = " ".join(r.split())
+                    if len(r.split()) < 3:
                         return None
                 # "Under 20 words" is asked for and not always kept.
                 return trim(r, 24) if r else r
@@ -2192,7 +2214,9 @@ class IRCBridge:
         styled = text
         # Fonts on SOME lines (FONT_CHANCE, default 0.3): half of everything the
         # bots said was in a fancy font, which no person in the room does.
-        if os.getenv("STYLE_LINES", "on").lower() not in ("0", "off", "no", "false") \
+        # 2026-12-01: off by default ("𝕪𝕠𝕦 𝕤𝕠" mid-sentence reads as a glitch);
+        # STYLE_LINES=on brings the owner's fonts back.
+        if os.getenv("STYLE_LINES", "off").lower() not in ("0", "off", "no", "false") \
                 and not re.search(r"[\x02\x03\x1d\x1f]", text) \
                 and random.random() < float(os.getenv("FONT_CHANCE", "0.3") or 0.3):
             try:

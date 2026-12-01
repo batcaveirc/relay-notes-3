@@ -1,6 +1,7 @@
 """Andromeda's own lines reach Discord (owner, 2026-11-29); relayed ones don't echo."""
 import os
 os.environ['FONT_CHANCE'] = '1'   # this file tests the styling itself; live it is 0.3
+os.environ['STYLE_LINES'] = 'on'  # 2026-12-01: styling is off by default live; this file tests the styling itself
 import threading
 from utils import irc_bridge as ib
 from utils.irc_bridge import IRCBridge

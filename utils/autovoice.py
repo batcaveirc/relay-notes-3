@@ -85,7 +85,7 @@ class AutoVoice:
         return (f"Say ONE short, witty, playful line (max 18 words) out loud to {nick} in a chat room"
                 + (f', reacting to what they just said: "{said}"' if said else "")
                 + ". Teasing and warm, never mean, nothing sexual. Use their name. "
-                  "Plain words only, no emoji, no quotes.")
+                  "Plain words only, no emoji, no quotes. In English only, even if they wrote Hinglish.")
 
 
 async def _upload(session: aiohttp.ClientSession, data: bytes, name: str) -> str:

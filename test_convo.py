@@ -62,5 +62,14 @@ import utils.irc_bridge as ib
 check("'stop talking to me now' is recognised", bool(ib._TOLD_TO_STOP.search("stop talking to me now")))
 check("'im good' is an acknowledgement, not a question for her", bool(ib._ACK_ONLY.match("im good")))
 check("'how will we do that' is not", not ib._ACK_ONLY.match("how will we do that"))
+# Owner's chat 2026-12-01: MaverickSpirit turned to Vikram ("Vikram", "Bat
+# karoge?"); his "konsi baat" was to him, not a follow-up to her.
+b._convo = {"vikram": ("#batcave", time.time(), None)}
+b._recent["#batcave"].append(("MaverickSpirit90", "Vikram why bored"))
+b.get_channel_nicks = lambda ch="": {"@Vikram", "Umbra9", "MaverickSpirit90"}
+mark = b._recent["#batcave"][-2] if len(b._recent["#batcave"]) > 1 else None
+b._convo = {"vikram": ("#batcave", time.time(), mark)}
+check("'konsi baat' after somebody else turned to him is not hers", not b._in_convo("#batcave", "Vikram", "konsi baat"))
+
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)
