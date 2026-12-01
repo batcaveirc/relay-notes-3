@@ -201,13 +201,55 @@ async def edge_audio(text: str, voice: str = "") -> bytes:
     return data
 
 
+TRANSLIT_MODEL = os.getenv("TRANSLIT_MODEL") or "llama-3.1-8b-instant"
+
+
+async def to_devanagari(text: str) -> str:
+    """Hinglish in English letters -> Hindi script, so Swara pronounces it
+    (owner, 2026-12-01: "the pronounciation in hindi bot is not accurately
+    coming out"). A Hindi voice reading "kya hua" guesses at English letters;
+    reading "क्या हुआ" it says it properly. English words stay as they are.
+    One small, fast call; on any failure the original text is read."""
+    if re.search(r"[\u0900-\u097F]", text):
+        return text
+    key = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not key:
+        return text
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12)) as s:
+            async with s.post("https://api.groq.com/openai/v1/chat/completions",
+                              headers={"Authorization": f"Bearer {key}"},
+                              json={"model": TRANSLIT_MODEL, "temperature": 0, "max_tokens": 200,
+                                    "messages": [
+                                        {"role": "system", "content":
+                                         "Rewrite the user's Hinglish (Hindi typed in English letters) in Devanagari "
+                                         "script, word for word, so a Hindi voice can read it. Keep English words, "
+                                         "names and emoji exactly as they are. Do not translate, add or remove "
+                                         "anything. Output only the rewritten line."},
+                                        {"role": "user", "content": text[:280]}]}) as r:
+                if r.status != 200:
+                    print(f"[voice] Hindi-script rewrite refused (HTTP {r.status}) — reading it as typed", flush=True)
+                    return text
+                j = await r.json(content_type=None)
+        out = " ".join(str(((j.get("choices") or [{}])[0].get("message") or {}).get("content") or "").split())
+        # Sanity: it must actually be Hindi script and about the same length.
+        if not re.search(r"[\u0900-\u097F]", out) or not (0.4 * len(text) <= len(out) <= 2.5 * len(text)):
+            return text
+        return out
+    except Exception as e:  # noqa: BLE001
+        print(f"[voice] Hindi-script rewrite failed ({str(e)[:80]}) — reading it as typed", flush=True)
+        return text
+
+
 async def make_clip(text: str, rnd=None) -> dict:
     """edge-tts first (an Indian woman's voice: Swara for Hindi, Neerja for
     English); Wit.ai, then Groq, cover a failure."""
     from utils.lang import is_hindi
     # Always an Indian woman's voice first: Swara for Hindi/Hinglish, Neerja for
     # English. Wit.ai and Groq (American voices) only if edge-tts is down.
-    data = await edge_audio(text, EDGE_VOICE_HI if is_hindi(text) else EDGE_VOICE_EN)
+    hindi = is_hindi(text)
+    spoken = await to_devanagari(text) if hindi else text
+    data = await edge_audio(spoken, EDGE_VOICE_HI if hindi else EDGE_VOICE_EN)
     if data:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
             return await upload_clip(s, data, "voice.mp3", "audio/mpeg")

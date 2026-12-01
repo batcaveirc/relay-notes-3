@@ -2244,7 +2244,13 @@ class IRCBridge:
             return
         # "/i ..." or any slash word except /me reached the room as text (owner,
         # 2026-12-01). People type those into a client, never into chat.
-        text = re.sub(r"^(\s*(?:[^\s:]{2,30}:\s+)?)/(?!me\s)[a-z]{1,12}\s+", r"\1", text, flags=re.I)
+        # "/hugs you tightly babe" is what a person means as an ACTION (DarkClaw,
+        # 2026-12-01): a slash word of 3+ letters becomes "/me hugs ..."; a short
+        # one ("/i think") is just dropped.
+        _sw = re.match(r"^(\s*(?:[^\s:]{2,30}:\s+)?)/(?!me\s)([a-z]{1,15})\b\s*(.*)$", text, re.I | re.S)
+        if _sw:
+            text = (f"/me {_sw.group(2).lower()} {_sw.group(3)}".strip() if len(_sw.group(2)) > 2
+                    else (_sw.group(1) + _sw.group(3)) if _sw.group(3).strip() else text)
         # "/me steals your chai" — an IRC action, like people do (owner, 2026-12-01).
         # ANYWHERE in the line (2026-12-01: "roya koji /me tucking my hair ..." went
         # out as text on DarkClaw — the AI put a name first). The name is dropped.

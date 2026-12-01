@@ -56,8 +56,17 @@ async def hindi():
     async def edge_ok(t, v=""): calls.append("edge"); return b"\x02" * 500
     async def edge_down(t, v=""): calls.append("edge"); return b""
     av.edge_audio = edge_ok
+    # 2026-12-01: a Hinglish line is first rewritten in Hindi script, so Swara
+    # pronounces it properly ("the pronounciation in hindi bot is not accurate").
+    real_tr = av.to_devanagari
+    heard = []
+    async def tr(t): return "अरे यार क्या हुआ, आज देर क्यों"
+    async def edge_hear(t, v=""): heard.append(t); calls.append("edge"); return b"\x02" * 500
+    av.to_devanagari, av.edge_audio = tr, edge_hear
     await av.make_clip("arre yaar kya hua, aaj der kyun", rnd=lambda: 0.0)
     c("a Hinglish line goes to the Hindi voice (edge-tts), not Wit", calls == ["edge"], str(calls))
+    c("…and Swara is given it in Hindi script", heard and heard[-1].startswith("अरे"), str(heard))
+    av.to_devanagari, av.edge_audio = real_tr, edge_ok
     # CHANGED ON PURPOSE 2026-12-01: English lines go to edge-tts too (Neerja,
     # an Indian woman's English voice) - Wit.ai's voices are American/British.
     voices = []

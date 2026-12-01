@@ -1,0 +1,19 @@
+name: Hindi script probe
+# One-shot: does the Hinglish -> Hindi-script rewrite (utils/autovoice.to_devanagari)
+# work from a runner? Prints only the rewrite of a fixed test sentence.
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q aiohttp
+      - env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          python -c "
+          import asyncio; from utils.autovoice import to_devanagari
+          t='arre yaar kya hua, aaj itni der se kyun aaye? main kab se wait kar rahi thi'
+          print('IN :', t); print('OUT:', asyncio.run(to_devanagari(t)))"
