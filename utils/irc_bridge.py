@@ -11,6 +11,7 @@ from utils.leak_guard import line_leak, talk_block
 from utils.mood import Mood
 from utils.nickrules import is_minor
 import asyncio
+import unicodedata
 import os
 import pathlib
 import random
@@ -224,6 +225,18 @@ def numeric(line: str) -> str:
     return m.group(1) if m else ""
 
 
+
+
+def _names_someone(words, others) -> bool:
+    """Does the line address somebody else in the room? By full nick, or by the
+    part of it people actually type: "spirit" for MaverickSpirit90 (owner's
+    chat 2026-12-01). A part must be 5+ letters and open or close the nick
+    (digits and _ dropped), so "real" never hides "m2m_real_meet"."""
+    if words & others:
+        return True
+    stems = {re.sub(r"[^a-z]", "", o) for o in others}
+    return any(len(w) >= 5 and w.isalpha() and any(st != w and (st.startswith(w) or st.endswith(w)) for st in stems if st)
+               for w in words)
 
 
 class IRCBridge:
@@ -1152,7 +1165,7 @@ class IRCBridge:
         words = {w for w in re.split(r"[^a-z0-9_^|\-]+", message.lower()) if len(w) >= 3}
         me = (self._nick or "").lower()
         others = {n.lstrip("~&@%+").lower() for n in self.get_channel_nicks(irc_ch)} - {me, nick.lower(), ""}
-        return not (words & others)
+        return not _names_someone(words, others)
 
     def ask_luna(self, irc_ch: str, nick: str, prompt: str, note: str = "") -> bool:
         """Answer someone in the channel, using the Discord loop for the call.
@@ -1270,9 +1283,28 @@ class IRCBridge:
             # "Hey there, Andromeda!"). Pass the live nick so she knows it is her.
             mine = "|".join(re.escape(n) for n in {self._nick.lower(), config.IRC_NICK.lower()} if n)
             ask_text = re.sub(rf"^\s*(?:{mine})\s*[:,]?\s*", "", prompt, flags=re.I).strip() or prompt
-            fut = asyncio.run_coroutine_threadsafe(
-                ask(ask_text, context=context, me=self._nick,
-                    adult=self._nsfw.room_is_adult(irc_ch), note=note), self.loop)
+            adult = self._nsfw.room_is_adult(irc_ch)
+            me_low = (self._nick or "").lower()
+            ours = [m for w, m in list(self._recent.get(irc_ch.lower(), ()))[-40:] if str(w).lower() == me_low]
+
+            async def answer():
+                # Never the same line twice (owner, 2026-12-01: three repeats in
+                # two minutes). One retry told what not to say, then quiet.
+                from utils.repeat import is_repeat, trim
+                r = await ask(ask_text, context=context, me=self._nick, adult=adult, note=note)
+                if r and is_repeat(r, ours):
+                    print(f"[irc_bridge] reply to {nick} repeated myself — asking once more", flush=True)
+                    extra = (f"You already said something like: \"{str(r)[:160]}\". Say something DIFFERENT that "
+                             "answers what they just said. Do not bring up anything from your earlier lines.")
+                    r = await ask(ask_text, context=context, me=self._nick, adult=adult,
+                                  note=(note + "\n" + extra) if note else extra)
+                    if r and is_repeat(r, ours):
+                        print(f"[irc_bridge] dropped a reply to {nick} — it was something I had already said", flush=True)
+                        return None
+                # "Under 20 words" is asked for and not always kept.
+                return trim(r, 24) if r else r
+
+            fut = asyncio.run_coroutine_threadsafe(answer(), self.loop)
             fut.add_done_callback(_done)
             return True
         except Exception as e:  # noqa: BLE001
@@ -2166,7 +2198,9 @@ class IRCBridge:
         # live 2026-11-30: IRC never echoes our own lines back).
         try:
             self._recent.setdefault(irc_channel.lower(), deque(maxlen=_RECENT_LINES)).append(
-                (self._nick or config.IRC_NICK, plain_text(styled)))
+                # NFKC: fancy letters back to plain ("𝐈 𝐚𝐦" -> "I am"), so the
+                # repeat check compares words, not fonts.
+                (self._nick or config.IRC_NICK, unicodedata.normalize("NFKC", plain_text(styled))))
         except Exception:  # noqa: BLE001
             pass
         try:
