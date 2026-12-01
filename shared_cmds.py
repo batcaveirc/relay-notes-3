@@ -251,7 +251,8 @@ class SharedCommands:
             return (
                 f"[\x02Fun\x02] {p}roll [NdN] · {p}flip · {p}choose a, b, c · "
                 f"{p}calc 5 x 89 · {p}weather [city] · {p}8ball · {p}dadjoke · "
-                f"{p}fact · {p}icebreaker · {p}hug|pat|slap|bite|poke|highfive|cheer "
+                f"{p}fact · {p}icebreaker · {p}speak <text> (a voice clip) · {p}img <what to draw> · "
+                f"{p}hug|pat|slap|bite|poke|highfive|cheer "
                 f"<nick> · {p}trivia (one question; ops can run {p}trivia on)"
             )
         if sub in ("mod", "moderation"):

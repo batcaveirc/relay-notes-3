@@ -49,5 +49,22 @@ async def main():
     got, calls = await run(200, 200, 0.99)
     c("by default (no WIT_SHARE) Wit goes first — Groq is the fallback", "wit.ai" in calls[0], str(calls))
 
+async def hindi():
+    calls = []
+    av.aiohttp.ClientSession = lambda **kw: Sess(200, 200, calls)
+    real = av.edge_audio
+    async def edge_ok(t): calls.append("edge"); return b"\x02" * 500
+    async def edge_down(t): calls.append("edge"); return b""
+    av.edge_audio = edge_ok
+    await av.make_clip("arre yaar kya hua, aaj der kyun", rnd=lambda: 0.0)
+    c("a Hinglish line goes to the Hindi voice (edge-tts), not Wit", calls == ["edge"], str(calls))
+    calls.clear(); await av.make_clip("how was your day", rnd=lambda: 0.0)
+    c("an English line never asks edge-tts", "edge" not in calls and any("wit.ai" in u for u in calls), str(calls))
+    av.edge_audio = edge_down; calls.clear()
+    got = await av.make_clip("तुम कैसे हो", rnd=lambda: 0.0)
+    c("edge-tts down: a Hindi line still gets a voice (Wit/Groq)", "url" in got and any("wit.ai" in u for u in calls), str(calls))
+    av.edge_audio = real
+
 asyncio.run(main())
+asyncio.run(hindi())
 print(f"\n{fails} FAILED" if fails else "\nALL PASS"); sys.exit(1 if fails else 0)

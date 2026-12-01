@@ -165,7 +165,51 @@ async def wit_audio(s: aiohttp.ClientSession, text: str) -> bytes:
     return data
 
 
+# Hindi and Hinglish (owner, 2026-12-01): Wit.ai has no Hindi voice on any of
+# our apps (checked with both tokens), so these lines go to edge-tts — the Edge
+# browser's read-aloud voices, no key. Unofficial, so it is never the only
+# voice: Wit and Groq stay behind it.
+EDGE_VOICE_HI = os.getenv("EDGE_VOICE_HI") or "hi-IN-SwaraNeural"
+_edge_warned = False
+
+
+async def edge_audio(text: str) -> bytes:
+    """MP3 bytes from edge-tts, or b"" (reason printed once) so the next voice answers."""
+    global _edge_warned
+    try:
+        import edge_tts
+    except ImportError:
+        if not _edge_warned:
+            _edge_warned = True
+            print("[voice] edge-tts is not installed — Hindi lines use the English voices", flush=True)
+        return b""
+    try:
+        data = b""
+        async for chunk in edge_tts.Communicate(text[:280], EDGE_VOICE_HI).stream():
+            if chunk.get("type") == "audio":
+                data += chunk["data"]
+    except Exception as e:  # noqa: BLE001
+        print(f"[voice] edge-tts failed ({str(e)[:90]})", flush=True)
+        return b""
+    if len(data) < 100:
+        print("[voice] edge-tts returned no audio", flush=True)
+        return b""
+    return data
+
+
 async def make_clip(text: str, rnd=None) -> dict:
+    """Hindi/Hinglish: edge-tts first. Otherwise Wit.ai first. Either way the
+    rest cover a failure, Groq last."""
+    from utils.lang import is_hindi
+    if is_hindi(text):
+        hi = await edge_audio(text)
+        if hi:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=60)) as s:
+                return await upload_clip(s, hi, "voice.mp3", "audio/mpeg")
+    return await _english_clip(text, rnd)
+
+
+async def _english_clip(text: str, rnd=None) -> dict:
     """Speech for `text`, uploaded; returns {url, size, type}. Wit.ai and Groq are
     tried first and Groq covers a failure (WIT_SHARE mixes them at random)."""
     import random

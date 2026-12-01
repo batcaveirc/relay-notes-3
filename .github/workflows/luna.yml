@@ -88,6 +88,9 @@ jobs:
           # it the command says so plainly instead of erroring.
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           WIT_TOKEN: ${{ secrets.WIT_TOKEN }}
+          # .img (2026-12-01): the same Cloudflare Workers AI account DarkClaw draws with.
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           # Optional repo variables (Settings → Variables): voice and its controls.
           WIT_VOICE: ${{ vars.WIT_VOICE }}
           WIT_STYLE: ${{ vars.WIT_STYLE }}

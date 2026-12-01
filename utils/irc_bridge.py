@@ -1907,6 +1907,72 @@ class IRCBridge:
         self._notice(nick, f"Following {r}.")
         return True
 
+    MEDIA_CMDS = ("speak", "img")
+
+    def try_media_command(self, irc_ch: str, nick: str, text: str) -> bool:
+        """.speak <text> and .img <what to draw> (owner, 2026-12-01). True if taken.
+
+        The work runs on the async loop; the link comes back through the queue.
+        Every failure says something — the owner gets the reason, others a plain line."""
+        if not text.startswith(config.PREFIX) or text.startswith(config.PREFIX * 2):
+            return False
+        parts = text[len(config.PREFIX):].split(None, 1)
+        if not parts or parts[0].lower() not in self.MEDIA_CMDS or not irc_ch.startswith("#"):
+            return False
+        from shared_cmds import is_irc_owner
+        from utils import media
+        is_img = parts[0].lower() == "img"
+        what = parts[1].strip() if len(parts) > 1 else ""
+        p = config.PREFIX
+        if not what:
+            self._notice(nick, f"Usage: {p}img <what to draw>" if is_img else f"Usage: {p}speak <text, up to 200 letters>")
+            return True
+        owner = is_irc_owner(nick, self, irc_ch)
+        nsfw = getattr(self, "_nsfw", None)
+        no = media.refuse(what, bool(nsfw and nsfw.room_is_adult(irc_ch)))
+        if no:
+            self._notice(nick, f"Not that one — {no}")
+            return True
+        lim = getattr(self, "_media_limits", None) or media.Limiter()
+        self._media_limits = lim
+        why = "" if owner else (lim.ok("img", nick, 3, 40) if is_img else lim.ok("speak", nick, 5))
+        if why:
+            self._notice(nick, why)
+            return True
+        if self.loop is None or not self.loop.is_running():
+            self._notice(nick, "Not ready yet — try again in a minute.")
+            return True
+        self._notice(nick, "Drawing it — a few seconds…" if is_img else "Recording it…")
+
+        async def run():
+            if is_img:
+                return await media.image(what), None
+            from utils.autovoice import make_clip
+            clip = await make_clip(what[:200])
+            return clip["url"], clip
+
+        def done(f):
+            try:
+                url, clip = f.result()
+            except Exception as e:  # noqa: BLE001
+                print(f"[media] {'img' if is_img else 'speak'} failed: {e}", flush=True)
+                if isinstance(e, media.SetupError):
+                    self._notice(nick, f"Not set up yet — {e}." if owner else "That is not available right now.")
+                else:
+                    self._notice(nick, f"It failed: {str(e)[:220]}" if owner else
+                                 ("The picture did not come out" if is_img else "The voice did not come out")
+                                 + " — try again in a minute.")
+                return
+            # Plain lines: a colour code closed right after a link can be read as part of it.
+            if is_img:
+                self._queue(irc_ch, f"{nick}: 🎨 {url}")
+            else:
+                self._say_audio(irc_ch, f"{nick}: 🔊 {url}", clip)
+            print(f"[media] {nick} {'img' if is_img else 'speak'} → {url}", flush=True)
+
+        asyncio.run_coroutine_threadsafe(run(), self.loop).add_done_callback(done)
+        return True
+
     def try_memory_command(self, irc_ch: str, nick: str, text: str) -> bool:
         """Handle a memory command from IRC. True if we took it."""
         if self.loop is None or not self.loop.is_running():
@@ -3005,6 +3071,8 @@ class IRCBridge:
                     if self.try_nsfw_command(target, nick, message):
                         return
                     if self.try_follow_command(target, nick, message):
+                        return
+                    if self.try_media_command(target, nick, message):
                         return
                     if self.try_memory_command(target, nick, message):
                         return
