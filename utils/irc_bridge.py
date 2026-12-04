@@ -1967,7 +1967,7 @@ class IRCBridge:
             self._queue(irc_ch, line)
         return True
 
-    FOLLOW_CMDS = ("follow", "unfollow", "following", "part", "leave")
+    FOLLOW_CMDS = ("follow", "unfollow", "following", "part", "leave", "join")
 
     def try_follow_command(self, irc_ch: str, nick: str, text: str) -> bool:
         """.follow / .unfollow / .following — steer which rooms Luna sits in.
@@ -2004,6 +2004,13 @@ class IRCBridge:
             else:
                 self._notice(nick, f"{r} is a bridged relay room — leaving it would "
                                    f"kill the relay, so I keep it. Unbridge it first if you mean it.")
+            return True
+        # ".join #room" (owner, 2026-12-04: "both bots has .join ,join right?"):
+        # an owner's direct order, so it does not wait for follow-mode. It is
+        # remembered like a followed room and left with .part.
+        if cmd == "join":
+            self.follow_add(room)
+            self._notice(nick, f"Joining {r}. {config.PREFIX}part {r} to leave; {config.PREFIX}ai on {r} lets me talk there.")
             return True
         # cmd == "follow"
         if not self._follow_on:
@@ -2634,6 +2641,42 @@ class IRCBridge:
             return False
         return when < self._connect_time - 5
 
+    def _maybe_defend_owner(self, chan: str, nick: str, message: str) -> None:
+        """A hostile remark about the owner, where her AI is on and DarkClaw is
+        not in the room to answer it (utils/ownerguard.py)."""
+        try:
+            ch = chan.lower()
+            if not ch.startswith("#") or ch in self._ai_disabled_rooms:
+                return
+            if not (ch == self._main_room() or ch in getattr(self, "_speak_rooms", set())):
+                return
+            from shared_cmds import is_irc_owner
+            if is_irc_owner(nick, self, chan) or self.is_one_of_ours(nick) or self._dj_in(chan):
+                return
+            g = getattr(self, "_owner_guard", None)
+            if g is None:
+                from utils.ownerguard import OwnerGuard
+                async def _ask(prompt):
+                    from cogs.ai_cog import ask
+                    return await ask(prompt, max_tokens=160, me=self._nick)
+                g = self._owner_guard = OwnerGuard(["vikram", "vampire", *config.OWNERS_IRC] if hasattr(config, "OWNERS_IRC")
+                                                   else ["vikram", "vampire"], _ask)
+            if not g.mentions(message) or self.loop is None:
+                return
+            fut = asyncio.run_coroutine_threadsafe(
+                g.answer(nick, message, nsfw=self._nsfw.room_is_adult(chan)), self.loop)
+            def _done(f):
+                try:
+                    line = f.result()
+                except Exception:  # noqa: BLE001
+                    return
+                if line:
+                    threading.Timer(2.5 + random.random() * 3 + len(line) / 6,
+                                    lambda: self._say_mirrored(chan, line)).start()
+            fut.add_done_callback(_done)
+        except Exception as e:  # noqa: BLE001 — never kill the reader
+            print(f"[owner] defend: {e}", flush=True)
+
     def _invite_loop(self) -> None:
         while self._running:
             time.sleep(1.0)
@@ -3241,6 +3284,7 @@ class IRCBridge:
                     except Exception as e:  # noqa: BLE001 — never kill the reader
                         print(f"[irc_bridge] shared command error: {e}")
 
+                self._maybe_defend_owner(target, nick, message)
                 disc_ch = self.get_discord_for_irc(target)
                 if disc_ch is None:
                     return   # not a bridged channel
