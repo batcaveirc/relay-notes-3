@@ -550,6 +550,9 @@ class IRCBridge:
         self._sender_thread = threading.Thread(target=self._sender_loop, daemon=True)
         self._sender_thread.start()
 
+        # Hosting invites, one every few seconds while the room is quiet (host.invite_step).
+        threading.Thread(target=self._invite_loop, daemon=True).start()
+
         print("[irc_bridge] Threads started (IRC + sender).")
 
     # ── Channel bridge management ─────────────────────────────────────────────
@@ -1555,7 +1558,8 @@ class IRCBridge:
         INVITE to the ops, and 15 in 21 seconds (Nightjar14, 2026-11-30 18:25)
         flooded their screens. Same spacing as DarkClaw (INVITE_GAP_SEC)."""
         now = time.time()
-        gap = max(1.5, float(os.getenv("HOST_INVITE_GAP_SEC", "20") or 20))
+        # 2026-12-04 owner: one every 5 seconds while the room is quiet (host.invite_step).
+        gap = max(1.5, float(os.getenv("HOST_INVITE_GAP_SEC", "5") or 5))
         at = max(now, getattr(self, "_invite_next_at", 0.0))
         if at - now > 40 * gap:
             print(f"[host] invite queue full — skipped {nick}", flush=True)
@@ -1615,7 +1619,12 @@ class IRCBridge:
             except Exception:  # noqa: BLE001
                 line = ""
             line = line or self._autovoice.canned(nick)
-            return line, await make_clip(line)
+            # Her clips are SPOKEN in Hindi, by Swara (owner, 2026-12-04: "the hindi
+            # bot is still sending english voices on its own"). A ready-made Hindi
+            # line if the rewrite fails — never Neerja's English for her own clip.
+            from utils.autovoice import to_hindi_speech
+            spoken = await to_hindi_speech(line) or self._autovoice.canned_hindi(nick)
+            return line, await make_clip(spoken)
 
         def done(f):
             self._autovoice.busy = False
@@ -2625,6 +2634,16 @@ class IRCBridge:
             return False
         return when < self._connect_time - 5
 
+    def _invite_loop(self) -> None:
+        while self._running:
+            time.sleep(1.0)
+            try:
+                if self._connected and getattr(self, "_host", None) is not None:
+                    self._host.invite_step()
+            except Exception as e:  # noqa: BLE001 — never kill the loop
+                print(f"[host] invite step: {e}", flush=True)
+                time.sleep(30)
+
     def _handle_line(self, line: str):
         # Tags first: with message-tags on, nearly every line starts "@msgid=…",
         # and a check that looks at the raw line before this would never match.
@@ -2636,6 +2655,11 @@ class IRCBridge:
                 if k:
                     tags[k] = v
         self._last_tags = tags
+        # The server telling us to slow down after INVITEs (263 RPL_TRYAGAIN, or a
+        # flood notice): stop inviting for 10 minutes instead of being banned for it.
+        if re.match(r"^:\S+ 263 \S+ INVITE", line) or re.search(r"(?i)invite.{0,40}(too (many|fast)|flood)", line):
+            if getattr(self, "_host", None) is not None:
+                self._host.pause_invites(600, "the server asked us to slow down")
         cap = re.match(r"^:\S+ CAP \S+ ACK :?(.*)", line)
         if cap:
             self._cap_tags = "message-tags" in cap.group(1).split()

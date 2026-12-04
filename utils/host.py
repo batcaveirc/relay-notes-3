@@ -56,6 +56,11 @@ INVITE_GAP_MAX = 12 * MIN
 # Owner, 2026-11-28: "at least 15 ppl" per batch. The bridge spaces them out.
 INVITE_BATCH = int(__import__('os').getenv('HOST_INVITE_BATCH', '15'))
 INVITE_AGAIN_AFTER = 24 * 60 * MIN
+# Owner, 2026-12-04: "make the bot invite every 5 second till the room is
+# talking then only talk or else continue inviting". One invite every this many
+# seconds while hosting and the room is NOT talking; none while it is. 0 = the
+# old batches every 6-12 minutes.
+INVITE_EVERY = float(__import__('os').getenv('HOST_INVITE_EVERY_SEC', '5') or 0)
 ROOM_TARGET = 25
 
 GREETING = re.compile(
@@ -221,7 +226,51 @@ class Host:
             out.append(n)
         return out
 
+    def invite_step(self) -> None:
+        """Call every few seconds. While a hosted room is not talking, invite one
+        person every INVITE_EVERY seconds; once it is talking, stop and let the
+        chat carry it. Up to ROOM_TARGET people; nobody twice in 24 hours."""
+        if INVITE_EVERY <= 0 or self.invite is None:
+            return
+        t = self.now()
+        if t < getattr(self, "paused_until", 0.0):
+            return
+        for s in list(self.rooms.values()):
+            chan = s["chan"]
+            if s.get("busy") or not s["source"] or t - s.get("last_one", 0.0) < INVITE_EVERY:
+                continue
+            talking = self._flowing(chan) or self._back_seat(chan)
+            if talking:
+                if not s.get("talk_logged"):
+                    s["talk_logged"] = True
+                    self.log(f"[host] {chan}: the room is talking — inviting paused")
+                continue
+            if s.get("talk_logged"):
+                s["talk_logged"] = False
+                self.log(f"[host] {chan}: the room went quiet — inviting again")
+            if len([n for n in self.members(chan) if not self.is_ours(n)]) >= ROOM_TARGET:
+                continue
+            pool = self._eligible(s)
+            s["last_one"] = t
+            if not pool:
+                if t - s.get("empty_logged", 0.0) > 10 * MIN:
+                    s["empty_logged"] = t
+                    seen = sum(len(self.members(r)) for r in s["source"].split(",") if r)
+                    self.log(f"[host] {chan}: nobody eligible to invite from {s['source']} ({seen} visible there)")
+                continue
+            who = pool[int(self.rnd() * len(pool)) % len(pool)]
+            self.invited[who.lower()] = t
+            self.invite(who, chan)
+            s["invited_n"] += 1
+
+    def pause_invites(self, seconds: float, why: str) -> None:
+        """The server asked us to slow down: stop inviting for a while."""
+        self.paused_until = self.now() + seconds
+        self.log(f"[host] invites paused for {int(seconds // 60)} min — {why}")
+
     def _maybe_invite(self, s: dict) -> None:
+        if INVITE_EVERY > 0:
+            return                      # invite_step() does it, one at a time
         t = self.now()
         if not s["source"] or self.invite is None or t - s["last_invite"] < s["invite_gap"]:
             return

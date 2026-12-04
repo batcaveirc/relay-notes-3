@@ -24,6 +24,19 @@ MIN = 60.0
 VOICE_MODEL = os.getenv("GROQ_TTS_MODEL", "canopylabs/orpheus-v1-english")
 VOICE = os.getenv("GROQ_TTS_VOICE", "autumn")
 
+# Her own clips are SPOKEN in Hindi (owner, 2026-12-04: "the hindi bot is still
+# sending english voices on its own sometimes ... it is hindi speaking bot").
+# Typing stays English; nobody reads a clip, they hear it.
+CANNED_HI = (
+    "{n}, तुम ऐसे बात करते हो जैसे कभी कोई बहस हारी ही नहीं। बड़ा शक होता है।",
+    "अच्छा {n}, ये तो बड़ा smooth था। किसने सिखाया?",
+    "{n}, ज़रा फिर से बोलो, आराम से, मुझे बाद में quote करना है।",
+    "{n}, तुम मुसीबत हो। मज़ेदार वाली। शायद।",
+    "सब सुनो, आज रात की main character {n} है।",
+    "सच बताओ {n}, ये लाइन पहले से सोच के आए थे ना?",
+    "{n} के आने से room थोड़ा मज़ेदार हो गया। बस थोड़ा सा।",
+)
+
 CANNED = (
     "{n}, you talk like someone who has never lost an argument. Suspicious.",
     "Okay {n}, that was smooth. Who taught you that?",
@@ -79,6 +92,9 @@ class AutoVoice:
 
     def canned(self, nick: str) -> str:
         return CANNED[int(self.rnd() * len(CANNED)) % len(CANNED)].replace("{n}", nick)
+
+    def canned_hindi(self, nick: str) -> str:
+        return CANNED_HI[int(self.rnd() * len(CANNED_HI)) % len(CANNED_HI)].replace("{n}", nick)
 
     @staticmethod
     def prompt(nick: str, said: str) -> str:
@@ -246,6 +262,40 @@ async def to_devanagari(text: str) -> str:
     except Exception as e:  # noqa: BLE001
         print(f"[voice] Hindi-script rewrite failed ({str(e)[:80]}) — reading it as typed", flush=True)
         return text
+
+
+async def to_hindi_speech(text: str) -> str:
+    """Her own clip line, said in natural spoken Hindi (Devanagari) for Swara.
+    '' if it could not be done — the caller then uses a ready-made Hindi line."""
+    if re.search(r"[\u0900-\u097F]", text):
+        return text
+    key = (os.getenv("GROQ_API_KEY") or "").strip()
+    if not key:
+        return ""
+    msgs = [{"role": "system", "content":
+             "Say the user's line the way a young woman from Delhi would SAY it out loud in casual spoken "
+             "Hindi, written in Devanagari script. Keep names exactly as they are, keep it short and playful, "
+             "same meaning. Common English words people use in Hindi (like 'smooth', 'room', 'vibe') may stay "
+             "English. Output only the line."},
+            {"role": "user", "content": text[:280]}]
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15)) as s:
+            for model in TRANSLIT_MODELS:
+                body = {"model": model, "temperature": 0.3, "max_tokens": 200, "messages": msgs}
+                if "gpt-oss" in model:
+                    body.update(max_tokens=500, reasoning_effort="low")
+                async with s.post("https://api.groq.com/openai/v1/chat/completions",
+                                  headers={"Authorization": f"Bearer {key}"}, json=body) as r:
+                    if r.status != 200:
+                        continue
+                    j = await r.json(content_type=None)
+                out = " ".join(str(((j.get("choices") or [{}])[0].get("message") or {}).get("content") or "").split())
+                out = re.sub(r'["“”]', "", out)
+                if re.search(r"[\u0900-\u097F]", out) and len(out) <= 220:
+                    return out
+    except Exception as e:  # noqa: BLE001
+        print(f"[voice] Hindi line failed ({str(e)[:80]})", flush=True)
+    return ""
 
 
 async def make_clip(text: str, rnd=None) -> dict:

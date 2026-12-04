@@ -1,5 +1,7 @@
 """.host: greets, breaks lulls, asks DarkClaw for songs — silent while the
 chat flows, while one of our bots just spoke, and in rooms where it is off."""
+import os
+os.environ["HOST_INVITE_EVERY_SEC"] = "0"   # this file tests the batch mode; the 5-second mode is test_invite_step.py
 import utils.host as H
 
 fails = 0

@@ -32,5 +32,21 @@ os.environ["AUTOVOICE"] = "off"; a = mk(); a.note("megha", "a"); a.note("pinto",
 c("AUTOVOICE=off turns it off", a.pick(skip) is None); del os.environ["AUTOVOICE"]
 c("a model line without their name is refused", tidy("you are funny", "megha") == "")
 c("…and quotes are stripped from a good one", tidy('"megha, you are funny"', "megha") == "megha, you are funny")
+# 2026-12-04 owner: "the hindi bot is still sending english voices on its own".
+# Her own clips are spoken in Hindi: every fallback line is Hindi (-> Swara),
+# and the clip path goes through to_hindi_speech before make_clip.
+from utils.autovoice import CANNED_HI, AutoVoice as _AV
+from utils.lang import is_hindi as _hi
+check = globals().get("check") or globals().get("c")
+_ok = all(_hi(x.replace("{n}", "Ruchi")) for x in CANNED_HI) and _AV().canned_hindi("Ruchi").count("Ruchi") == 1
+_src = open("utils/irc_bridge.py").read()
+_wired = "spoken = await to_hindi_speech(line) or self._autovoice.canned_hindi(nick)" in _src and "await make_clip(spoken)" in _src
+if check:
+    check("her own clips fall back to Hindi lines (Swara), never English", _ok)
+    check("…and every clip line is turned into Hindi before the voice", _wired)
+else:
+    print(f"  [{'PASS' if _ok else 'FAIL'}] her own clips fall back to Hindi lines (Swara), never English")
+    print(f"  [{'PASS' if _wired else 'FAIL'}] …and every clip line is turned into Hindi before the voice")
+
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 raise SystemExit(1 if fails else 0)
