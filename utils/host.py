@@ -34,8 +34,8 @@ FLOW_LINES = 4
 BOT_QUIET = 5 * MIN
 LULL_AFTER = 3 * MIN
 LULL_WINDOW = 20 * MIN
-ICE_GAP = 10 * MIN
-ICE_PER_HOUR = 4
+ICE_GAP = 25 * MIN   # 2026-12-04: was 10 — 1 in 10 unprompted lines got an answer
+ICE_PER_HOUR = 2
 GREET_WITHIN = 90.0
 GREET_GAP = 3 * MIN
 ACTIVE_WINDOW = 15 * MIN
@@ -67,20 +67,21 @@ GREETING = re.compile(
     r"^(hi+|hey+|hello+|helo|hlo|hii+|yo+|sup|namaste|salam|good (morning|evening|night|afternoon)"
     r"|anyone( here| there| alive)?|koi (hai|h)|kya haal)\b[\s\S]{0,30}$", re.I)
 
+# One person, one question (2026-12-04: pairing strangers got 1 answer in 10).
 ICEBREAKERS = (
-    "{a}, {b} — which song would you play for this room right now?",
-    "ok {a} and {b}: best street food you've ever had, go",
-    "{a}, {b} — chai or coffee, and why are you wrong 😄",
-    "question for {a} and {b}: what's something you got way too into this year?",
-    "{a} {b} — rain or winter? defend your answer",
-    "so {a}, {b}: dream holiday, no budget?",
-    "{a}, {b} — weirdest thing you believed as a kid?",
+    "{a} which song would you play for this room right now?",
+    "ok {a}: best street food you've ever had, go",
+    "{a} chai or coffee, and why are you wrong 😄",
+    "{a} what's something you got way too into this year?",
+    "{a} rain or winter? defend your answer",
+    "so {a}: dream holiday, no budget?",
+    "{a} weirdest thing you believed as a kid?",
 )
 WELCOMES = (
-    "welcome in {n} ✨ where's everyone joining from?",
+    "welcome in {n} ✨",
     "heyy {n}! glad you're here, how's the day been?",
-    "{n} welcome 🌙 quick icebreaker: mountains or beaches?",
-    "hii {n}, make yourselves comfy — what's the vibe tonight?",
+    "hey {n}! where you joining from?",
+    "hii {n}",
 )
 GREETINGS = (
     "hiii {n} ✨",
@@ -529,9 +530,9 @@ class Host:
         opening = (f"The room went quiet. {a} and {b} were both here just now. Recent lines:\n{talk}\n\n"
                    if talk else f"The room is silent. {a} and {b} are both here; nobody has spoken yet.\n\n")
         prompt = (opening +
-                  f"Say ONE short, casual line, like a friendly regular would, that gets {a} and {b} "
-                  f"talking to EACH OTHER — a fresh, specific question or a playful observation (use "
-                  f"something either said if you can). Name both. Under 14 words. Never TV shows or serials. No greeting, no "
+                  f"Say ONE short, casual line, like a friendly regular would, to ONE of {a} or {b} (whoever spoke last), never both: "
+                  f"a fresh, specific question or a playful observation (use "
+                  f"something either said if you can). Name only that one person. Under 12 words. Never TV shows or serials. No greeting, no "
                   f"explanation. Only mention things that are IN the recent lines — never invent what "
                   f"anyone said, posted or did." + self._dont_repeat())
         s["busy"] = True
@@ -540,7 +541,8 @@ class Host:
         def done(text):
             s["busy"] = False
             line = " ".join(str(text or "").split())
-            ok = (line and a in line and b in line and len(line) <= 220
+            # One name is enough now (no pairing strangers); it must name someone here.
+            ok = (line and (a in line or b in line) and len(line) <= 220
                   and not self._names_absent(s["chan"], line))
             if ok:
                 self.say_lines.note_ai(line)

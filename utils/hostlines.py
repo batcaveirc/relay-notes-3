@@ -13,7 +13,7 @@ import random
 import re
 
 _P = json.loads((pathlib.Path(__file__).parent / "hostlines.json").read_text())
-QUESTIONS, OPEN, INTRO, ALONE, PAIR = (_P[k] for k in ("QUESTIONS", "OPEN", "INTRO", "ALONE", "PAIR"))
+QUESTIONS, OPEN, ONE, NEWBIE_Q = (_P[k] for k in ("QUESTIONS", "OPEN", "ONE", "NEWBIE_Q"))
 
 
 def _fill(t: str, **v: str) -> str:
@@ -42,12 +42,21 @@ class Lines:
         return t
 
     def welcome(self, n: str, x: str = "") -> str:
-        q = self.question()
-        rest = _fill(self._template(INTRO), n=n, x=x, q=q) if x else _fill(self._template(ALONE), q=q)
-        return f"{_fill(self._pick(OPEN), n=n)}, {rest}"
+        """A short hello to the newcomer ONLY, sometimes one light question (2026-12-04:
+        "welcome in, sit with X for a bit" was the commonest bot line; 1 in 10 answered).
+        `x` is ignored: nobody else is named. Never the same welcome twice running."""
+        line = ""
+        for _ in range(6):
+            opener = _fill(self._pick(OPEN), n=n)
+            line = f"{opener}, {self._pick(NEWBIE_Q)}" if self.rnd() < 0.45 else opener
+            if line != getattr(self, "_last_welcome", None):
+                break
+        self._last_welcome = line
+        return line
 
-    def pair(self, a: str, b: str) -> str:
-        return _fill(self._template(PAIR), a=a, b=b, q=self.question())
+    def pair(self, a: str, b: str = "") -> str:
+        """One person, one question — never two strangers paired by name. `b` is ignored."""
+        return _fill(self._template(ONE), a=a, q=self.question())
 
     def recent(self) -> list[str]:
         return self.used_q[-12:]

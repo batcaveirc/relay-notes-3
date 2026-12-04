@@ -169,8 +169,9 @@ c("all from the feminine half — never arjun, rahul_22, a minor or a service",
 
 print("\n— starting the room —")
 w = W(); w.h.members = lambda ch: ["megha", "pinto", "Luna1"]; w.h.on("#room"); w.tick()
-c("a silent room with people gets an opener naming two of them",
-  len(w.said) == 1 and "megha" in w.said[0] and "pinto" in w.said[0], str(w.said))
+# CHANGED ON PURPOSE 2026-12-04: one person, one question — never two strangers paired.
+c("a silent room with people gets an opener naming one of them",
+  len(w.said) == 1 and (("megha" in w.said[0]) != ("pinto" in w.said[0])), str(w.said))
 w = W(); w.h.members = lambda ch: ["megha"]; w.h.on("#room"); w.tick()
 c("not with only one person present", not w.said, str(w.said))
 w = W(); w.h.members = lambda ch: ["riya", "sana", "Upir42"]; w.h.on("#room")

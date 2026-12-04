@@ -88,5 +88,15 @@ br2._say_mirrored("#batcave", "chai or coffee at 2am, you two?")
 check("her own bot-confession never reaches the room", not any("bot" in x for x in br2._sock.sent), br2._sock.sent)
 check("ordinary lines still do", any("chai" in x or "ᴄʜᴀɪ" in x or "coffee" in x for x in br2._sock.sent) or len(br2._sock.sent) == 1, br2._sock.sent)
 
+from utils.leak_guard import talk_block as _tb
+c = globals().get("check") or globals().get("c")
+_ok1 = _tb("the scroll bar is bored of you cock sucking faggot.") == "a slur"
+_ok2 = _tb("fuck off you clown") == ""
+if c:
+    c("her own slur is stopped (2026-12-01)", _ok1)
+    c("…ordinary swearing still passes", _ok2)
+else:
+    print(f"  [{'PASS' if _ok1 else 'FAIL'}] her own slur is stopped"); print(f"  [{'PASS' if _ok2 else 'FAIL'}] ordinary swearing passes")
+
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

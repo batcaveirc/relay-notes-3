@@ -89,10 +89,18 @@ _TYPED_CMD = re.compile(r"^\s*(!!|\$\$?|,|\.)[a-z]{2,}\b", re.I)
 _FAKE_ACTION = re.compile(r"\btopic changed to\b|\bhas (kicked|banned|muted) \w+", re.I)
 
 
+# A slur in HER line (2026-12-01: DarkClaw said "...cock sucking faggot").
+# Swearing is allowed in this room; a slur never is — the network bans for it.
+_SLUR = re.compile(r"\b(fag+(ot|it|s)?|faggots?|retard(ed|s)?|nigg(a|er|ers|as|az)|tranny|trannies|chink|kike|spic|"
+                   r"chamar|bhangi|katu(a|e|we)|katwe)\b", re.I)
+
+
 def talk_block(text, minor_nick=lambda w: False) -> str:
     t = plain(text)
     if _SEXUAL.search(t) and (_MINOR.search(t) or any(w and minor_nick(w) for w in re.split(r"[^\w|^\-]+", t))):
         return "sexual + minor"
+    if _SLUR.search(t):
+        return "a slur"
     if _SELF_BOT.search(t):
         return "calls herself a bot"
     if _TYPED_CMD.search(t):

@@ -12,7 +12,6 @@
   "what were you obsessed with as a kid?",
   "what's something you're weirdly good at?",
   "mountains or beach, and why?",
-  "what's the one show everyone should watch?",
   "what's a place you've been that surprised you?",
   "what are you looking forward to this month?",
   "street food or a fancy dinner?",
@@ -80,5 +79,22 @@
   "{a}, {b}, the room is too quiet. {q}",
   "question for {a} first, then {b}: {q}",
   "{b} and {a}, go: {q}"
+ ],
+ "ONE": [
+  "{a} random q — {q}",
+  "ok {a}, {q}",
+  "{a}: {q}",
+  "hey {a}, {q}",
+  "{a} settle this — {q}",
+  "so {a}... {q}",
+  "{a} quick one, {q}"
+ ],
+ "NEWBIE_Q": [
+  "where you joining from?",
+  "first time here?",
+  "how's your night going?",
+  "what brings you in?",
+  "you new here or just quiet?",
+  "how's it going?"
  ]
 }
