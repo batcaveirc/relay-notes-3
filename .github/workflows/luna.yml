@@ -93,6 +93,9 @@ jobs:
           # it the command says so plainly instead of erroring.
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           WIT_TOKEN: ${{ secrets.WIT_TOKEN }}
+          # What the owner told her (utils/ownermemory.py), sealed with MEMORY_KEY.
+          OWNER_MEMORY: ${{ vars.OWNER_MEMORY }}
+          MEMORY_KEY: ${{ secrets.MEMORY_KEY }}
           # What she knows about each regular (utils/regulars.py). A SECRET: this repo is public.
           USER_NOTES: ${{ secrets.USER_NOTES }}
           # .img (2026-12-01): the same Cloudflare Workers AI account DarkClaw draws with.

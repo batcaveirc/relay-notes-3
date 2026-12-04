@@ -1207,6 +1207,12 @@ class IRCBridge:
         # before cooldown accounting so the toggle feels crisp.
         if irc_ch.lower() in self._ai_disabled_rooms:
             return False
+        # "never talk to X" / "ignore X" from the owner (utils/ownermemory.py).
+        try:
+            if nick.lower() in self._memory().linked("ignore"):
+                return True                      # handled: she says nothing
+        except Exception:  # noqa: BLE001
+            pass
         now = time.time()
         key = nick.lower()
         if now - self._ai_cooldown.get(key, 0.0) < _AI_COOLDOWN:
@@ -1248,6 +1254,12 @@ class IRCBridge:
         if memory:
             context = (context + "\n\n" if context else "") \
                 + f"What {nick} has said recently (you remember them from this and nearby rooms):\n{memory}"
+        try:
+            told = self._memory().prompt_lines([nick, *re.findall(r"[A-Za-z][A-Za-z0-9_\-^|]{2,}", prompt)])
+            if told:
+                context = (context + "\n\n" if context else "") + told
+        except Exception as e:  # noqa: BLE001 — memory must never block an answer
+            print(f"[memory] {e}", flush=True)
         try:
             from utils.regulars import prompt_line, note_for
             known = prompt_line(nick)
@@ -2018,6 +2030,57 @@ class IRCBridge:
             return True
         self.follow_add(room)
         self._notice(nick, f"Following {r}.")
+        return True
+
+    OWNERMEM_CMDS = ("remember", "forget", "memory")
+
+    def _memory(self):
+        m = getattr(self, "_owner_memory", None)
+        if m is None:
+            from utils.ownermemory import OwnerMemory, github_saver
+            from utils.regulars import note_for
+
+            def known(w: str) -> bool:
+                with self._nicks_lock:
+                    rooms = list(self._nicks.values())
+                return any(w == n.lstrip("~&@%+").lower() for r in rooms for n in r) or bool(note_for(w))
+            m = self._owner_memory = OwnerMemory(load=lambda: os.getenv("OWNER_MEMORY", ""), save=github_saver(),
+                                                 is_known=known, log=lambda x: print(x, flush=True))
+            print(f"[memory] {len(m.entries)} thing(s) the owner told me, from earlier runs.", flush=True)
+        return m
+
+    def try_owner_memory(self, irc_ch: str, nick: str, text: str) -> bool:
+        """The owner telling her to remember or do something (owner, 2026-12-04):
+        ".remember x", ".forget x", ".memory" (a summary in the trust room), or by
+        name: "Avni remember ruchi likes old songs", "Avni from now on ...".
+        Acknowledged privately; saved sealed (utils/ownermemory.py)."""
+        from shared_cmds import is_irc_owner
+        p = config.PREFIX
+        body = text[len(p):] if text.startswith(p) and not text.startswith(p * 2) else ""
+        cmd = body.split()[0].lower() if body.split() else ""
+        mine = [n for n in {(self._nick or "").lower(), config.IRC_NICK.lower()} if n]
+        by_name = not cmd and any(re.search(rf"(^|[^a-z0-9_]){re.escape(n)}([^a-z0-9_]|$)", text.lower()) for n in mine)
+        if cmd not in ("remember", "forget", "memory") and not by_name:
+            return False
+        if not is_irc_owner(nick, self, irc_ch):
+            return cmd in ("remember", "forget", "memory")      # silently ignore non-owners' memory commands
+        mem = self._memory()
+        if cmd == "memory":
+            in_trust = irc_ch.lower() == (TRUST_CHANNEL or "").lower()
+            for line in mem.summary():
+                (self._queue(irc_ch, line) if in_trust else self._notice(nick, line))
+            return True
+        said = body if cmd else re.sub(rf"\b({'|'.join(re.escape(n) for n in mine)})\b[,:]?", " ", text, flags=re.I)
+        told = mem.tell(said.strip())
+        if not told:
+            if cmd:
+                self._notice(nick, f"{p}remember <something> · {p}forget <word> · {p}memory")
+                return True
+            return False                                         # just talking to her
+        self._notice(nick, told["reply"])
+        r = mem.flush()
+        if not r.get("ok") and not r.get("skipped"):
+            print(f"[memory] not saved: {r.get('why')}", flush=True)
         return True
 
     MEDIA_CMDS = ("speak", "img")
@@ -3265,6 +3328,8 @@ class IRCBridge:
                     if self.try_nsfw_command(target, nick, message):
                         return
                     if self.try_follow_command(target, nick, message):
+                        return
+                    if self.try_owner_memory(target, nick, message):
                         return
                     if self.try_media_command(target, nick, message):
                         return

@@ -272,6 +272,7 @@ class SharedCommands:
                 f"{p}host on [#room]|off|status — host the room (invites only from the #room you name): greet newcomers, icebreakers in "
                 f"quiet moments, a song from DarkClaw now and then; quiet while chat flows. "
                 f"Rooms: {p}join #room — join one · {p}part #room — leave a room now (any but a bridged one). "
+                f"Memory (owner): {p}remember <something> · {p}forget <word> · {p}memory (in the trust room) — or tell me by name: \"remember ...\", \"from now on ...\". "
                 f"Bridge admin: {p}ircjoin {p}ircleave {p}irctopic {p}ircinfo {p}ircreconnect. "
                 f"Who is it: {p}find <nick|host/IP> — hosts used, other nicks on them and renames, "
                 f"across every room I am in plus the join log. "

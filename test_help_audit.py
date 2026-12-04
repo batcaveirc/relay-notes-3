@@ -75,7 +75,8 @@ def irc_commands():
                            pathlib.Path('shared_cmds.py').read_text()))
     bridge = pathlib.Path('utils/irc_bridge.py').read_text()
     # MEDIA_CMDS (.speak / .img, 2026-12-01) are answered by the bridge too.
-    for grp in ('MEMORY_CMDS', 'NSFW_CMDS', 'TRIVIA_CMDS', 'FOLLOW_CMDS', 'MEDIA_CMDS'):
+    # OWNERMEM_CMDS (.remember/.forget/.memory, 2026-12-04) too.
+    for grp in ('MEMORY_CMDS', 'NSFW_CMDS', 'TRIVIA_CMDS', 'FOLLOW_CMDS', 'MEDIA_CMDS', 'OWNERMEM_CMDS'):
         block = re.search(grp + r' = \(([^)]*)\)', bridge)
         if block:
             names |= set(re.findall(r'"(\w+)"', block.group(1)))
