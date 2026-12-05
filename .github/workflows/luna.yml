@@ -99,6 +99,8 @@ jobs:
           # Brownie-point trivia (utils/quiz.py): scores and questions learned from #trivia, sealed.
           TRIVIA_SCORES: ${{ vars.TRIVIA_SCORES }}
           TRIVIA_BANK: ${{ vars.TRIVIA_BANK }}
+          # Small things people said about themselves (utils/autofacts.py), sealed.
+          PEOPLE_FACTS: ${{ vars.PEOPLE_FACTS }}
           TRIVIA_SOURCE: ${{ vars.TRIVIA_SOURCE || '#trivia' }}
           # What she knows about each regular (utils/regulars.py). A SECRET: this repo is public.
           USER_NOTES: ${{ secrets.USER_NOTES }}

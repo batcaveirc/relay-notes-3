@@ -1258,6 +1258,12 @@ class IRCBridge:
             context = (context + "\n\n" if context else "") \
                 + f"What {nick} has said recently (you remember them from this and nearby rooms):\n{memory}"
         try:
+            known_facts = self._facts().prompt_line([nick, *re.findall(r"[A-Za-z][A-Za-z0-9_\-^|]{2,}", prompt)])
+            if known_facts:
+                context = (context + "\n\n" if context else "") + known_facts
+        except Exception as e:  # noqa: BLE001
+            print(f"[facts] {e}", flush=True)
+        try:
             told = self._memory().prompt_lines([nick, *re.findall(r"[A-Za-z][A-Za-z0-9_\-^|]{2,}", prompt)])
             if told:
                 context = (context + "\n\n" if context else "") + told
@@ -1432,6 +1438,40 @@ class IRCBridge:
             self._trivia_timer.start()
         else:
             self._trivia_channel = ""
+
+    # ── what people have said about themselves (owner, 2026-12-05) ───────
+    def _facts(self):
+        f = getattr(self, "_people_facts", None)
+        if f is None:
+            from utils.autofacts import Facts
+            from utils.ownermemory import unseal
+            try:
+                raw = unseal(os.getenv("PEOPLE_FACTS", ""))
+            except Exception as e:  # noqa: BLE001
+                print(f"[facts] unreadable: {e}", flush=True)
+                raw = ""
+            f = self._people_facts = Facts(raw)
+            print(f"[facts] remembering small things about {len(f.people)} people from earlier runs.", flush=True)
+        return f
+
+    def _hear_facts(self, chan: str, nick: str, message: str) -> None:
+        try:
+            people = [n.lstrip("~&@%+") for n in self.get_channel_nicks(chan)]
+            if self._facts().hear(nick, message, people):
+                now = time.time()
+                if now - getattr(self, "_facts_saved_at", 0.0) > 300:
+                    self._facts_saved_at = now
+                    from utils.ownermemory import seal, github_saver
+                    sealed = seal(self._facts().dumps())
+                    if sealed:
+                        def run():
+                            try:
+                                github_saver("PEOPLE_FACTS")(sealed)
+                            except Exception as e:  # noqa: BLE001
+                                print(f"[facts] not saved: {e}", flush=True)
+                        threading.Thread(target=run, daemon=True).start()
+        except Exception as e:  # noqa: BLE001 — never kill the reader
+            print(f"[facts] {e}", flush=True)
 
     # ── brownie-point trivia (owner, 2026-12-05) ─────────────────────────
     def _board(self):
@@ -3337,6 +3377,9 @@ class IRCBridge:
             if target.lower() == _TRIVIA_SOURCE:
                 self._quiz_learn(nick, message)
                 return
+            # Small things people say about themselves (utils/autofacts.py).
+            if self._is_home_room(target) and not self.is_one_of_ours(nick) and not message.startswith(config.PREFIX):
+                self._hear_facts(target, nick, message)
             # A live trivia line? Check it before anything else consumes the msg.
             if self._trivia_channel and not message.startswith(config.PREFIX):
                 self.check_trivia_answer(target, nick, message)
