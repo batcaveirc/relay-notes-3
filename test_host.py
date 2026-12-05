@@ -176,9 +176,12 @@ w = W(); w.h.members = lambda ch: ["megha"]; w.h.on("#room"); w.tick()
 c("not with only one person present", not w.said, str(w.said))
 w = W(); w.h.members = lambda ch: ["riya", "sana", "Upir42"]; w.h.on("#room")
 w.h.on_join("#room", "riya"); w.h.on_join("#room", "sana"); w.h.on_join("#room", "Upir42"); w.h.on_join("#room", "gone_already")
+# CHANGED ON PURPOSE 2026-12-05: only a newcomer who SAYS something is greeted,
+# one at a time (greeting every joiner, with invites every 5 s, was a flood).
+w.talk("sana", "hi"); w.talk("riya", "hello")
 w.tick()
-c("arrivals welcomed together by name, never our bots",
-  len(w.said) == 1 and "riya and sana" in w.said[0] and "Upir42" not in w.said[0]
+c("a newcomer who speaks is welcomed by name, one at a time, never our bots",
+  len(w.said) == 1 and (("riya" in w.said[0]) != ("sana" in w.said[0])) and "Upir42" not in w.said[0]
   and "gone_already" not in w.said[0], str(w.said))
 
 
@@ -227,7 +230,7 @@ w.h.ai = None; w.t += 3600; w.tick()
 c("the silent-room opener never pairs the owner", w.said and not any("Vikram" in x for x in w.said), str(w.said))
 w = W(); w.h.ai = None; w.h.on("#room")
 w.talk("sneha", "anyone?", ago=60)             # spoke, then left
-w.h.members = lambda ch: ["riya", "megha"]; w.h.on_join("#room", "riya"); w.tick()
+w.h.members = lambda ch: ["riya", "megha"]; w.h.on_join("#room", "riya"); w.talk("riya", "hi"); w.tick()
 c("a newcomer is never handed to someone who already left",
   w.said and not any("sneha" in x for x in w.said), str(w.said))
 

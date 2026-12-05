@@ -381,7 +381,7 @@ class IRCBridge:
         self._autovoice_at = 0.0
         # .host (utils/host.py): greets, breaks lulls, asks DarkClaw for songs.
         self._host = Host(
-            say=lambda ch, text: self._say_mirrored(ch, text),
+            say=lambda ch, text: self._host_say(ch, text),
             is_ours=lambda n: str(n).lower() == (self._nick or "").lower() or self.is_one_of_ours(n),
             me=lambda: self._nick or config.IRC_NICK,
             dj_in=lambda ch: self._dj_in(ch),
@@ -1439,6 +1439,15 @@ class IRCBridge:
         else:
             self._trivia_channel = ""
 
+    def _host_say(self, chan: str, text: str) -> None:
+        """Never two unprompted lines in a row: if nobody spoke since the bots'
+        last line, the host keeps quiet (2026-12-05: welcomes in a row, unanswered)."""
+        last = list(self._recent.get(chan.lower(), ()))[-1:]
+        if last and (str(last[0][0]).lower() == (self._nick or "").lower() or self.is_one_of_ours(last[0][0])):
+            print(f"[host] {chan}: nobody answered our last line — not adding another", flush=True)
+            return
+        self._say_mirrored(chan, text)
+
     def _holds_ops(self, chan: str) -> bool:
         p = self._prefixes.get(f"{chan.lower()}|{(self._nick or '').lower()}", "") or ""
         return any(ch in p for ch in "~&@%")
@@ -1789,7 +1798,11 @@ class IRCBridge:
             sere = self._serenade = Serenade()
         if sere.want_load() and self.bot is not None:
             asyncio.run_coroutine_threadsafe(sere.load(self.bot), self.loop)
-        target = self._autovoice.pick(lambda n: n.lower() not in here or n.lower() in owners
+        # Only to someone she has actually been chatting with in the last 10 minutes
+        # (2026-12-05, room record: unasked clips to random newcomers).
+        convo = getattr(self, "_convo", {})
+        chatting = lambda n: n.lower() in convo and time.time() - convo[n.lower()][1] < 600  # noqa: E731
+        target = self._autovoice.pick(lambda n: n.lower() not in here or n.lower() in owners or not chatting(n)
                                       or bool(re.match(r"^(vikram|vampire)", n, re.I)) or self._is_ours_nick(n)
                                       or is_minor(n) or bool(re.search(r"serv$|^chanbot$|^cloudbot$", n, re.I)))
         if not target:

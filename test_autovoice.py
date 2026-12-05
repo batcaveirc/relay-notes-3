@@ -19,7 +19,8 @@ p = a.pick(skip)
 c("two people talking: someone gets one, with what they said", p and p["nick"] in ("megha", "pinto") and p["said"], str(p))
 a.sent_to(p["nick"]); T[0] += 600; a.note("megha", "x"); a.note("pinto", "y")
 c("not again within the gap", a.pick(skip) is None)
-T[0] += 95 * 60; a.note("megha", "x"); a.note("pinto", "y"); T[0] += 61
+# 2026-12-05: the gap went from 90 to 120 minutes.
+T[0] += 125 * 60; a.note("megha", "x"); a.note("pinto", "y"); T[0] += 61
 q = a.pick(skip)
 c("after the gap, never the same person twice running", q and q["nick"] != p["nick"], str(q))
 a = mk(); a.note("Vikram", "hi"); a.note("female14", "hey"); a.note("megha", "sup"); T[0] += 61

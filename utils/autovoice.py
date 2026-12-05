@@ -51,8 +51,8 @@ CANNED = (
 class AutoVoice:
     def __init__(self, now=time.time, rnd=random.random):
         self.now, self.rnd = now, rnd
-        self.gap = float(os.getenv("AUTOVOICE_GAP_MIN") or 90) * MIN
-        self.per_day = int(os.getenv("AUTOVOICE_PER_DAY") or 5)
+        self.gap = float(os.getenv("AUTOVOICE_GAP_MIN") or 120) * MIN   # 2026-12-05: was 90
+        self.per_day = int(os.getenv("AUTOVOICE_PER_DAY") or 4)          # 2026-12-05: was 5
         self.enabled = os.getenv("AUTOVOICE", "on").strip().lower() not in ("off", "0", "no", "false")
         self.lines: list[tuple[float, str, str, bool]] = []
         self.sent: list[float] = []

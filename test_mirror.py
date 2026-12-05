@@ -45,7 +45,8 @@ posted.clear(); b._queue("#batcave", "<someone on discord> hello")
 c("a relayed Discord message (plain _queue) is NOT echoed back", not posted, str(posted))
 src = open("utils/irc_bridge.py").read()
 c("host lines and AI replies use the mirror",
-  "say=lambda ch, text: self._say_mirrored(ch, text)" in src
+  # 2026-12-05: host lines go through _host_say (no two in a row), which uses the mirror.
+  "say=lambda ch, text: self._host_say(ch, text)" in src and "self._say_mirrored(chan, text)" in src
   # The name prefix is now conditional (2026-11-30, test_convo.py); still mirrored.
   # 2026-12-01: lines are collected, then posted after a human-like delay.
   and 'lines.append(f"{nick}: {ch}" if lead else ch)' in src and "self._say_mirrored(irc_ch, ln)" in src)

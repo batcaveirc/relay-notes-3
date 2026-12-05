@@ -37,7 +37,7 @@ LULL_WINDOW = 20 * MIN
 ICE_GAP = 25 * MIN   # 2026-12-04: was 10 — 1 in 10 unprompted lines got an answer
 ICE_PER_HOUR = 2
 GREET_WITHIN = 90.0
-GREET_GAP = 3 * MIN
+GREET_GAP = 6 * MIN   # 2026-12-05: was 3 — greeting bursts read as a bot
 ACTIVE_WINDOW = 15 * MIN
 SONG_GAP_MIN = 20 * MIN
 SONG_GAP_MAX = 35 * MIN
@@ -375,9 +375,13 @@ class Host:
         here = {n.lower() for n in self.members(chan)}
         s["arrivals"] = [a for a in s["arrivals"] if t - a[1] <= ARRIVAL_WITHIN and a[0].lower() in here
                          and not is_minor(a[0])]
-        if not quiet and s["arrivals"] and t - s["last_greet"] >= GREET_GAP:
-            names = list(dict.fromkeys(a[0] for a in s["arrivals"]))[:3]
-            s["arrivals"] = []
+        # Greet only newcomers who SAY something after arriving, one at a time
+        # (2026-12-05: with invites every 5 s, greeting every joiner was a flood).
+        spoke_up = [a for a in s["arrivals"]
+                    if any(e[1].lower() == a[0].lower() and e[0] >= a[1] for e in self._human(chan, t - a[1] + 1))]
+        if not quiet and spoke_up and t - s["last_greet"] >= GREET_GAP:
+            names = [spoke_up[-1][0]]
+            s["arrivals"] = [a for a in s["arrivals"] if a not in spoke_up]
             s["last_greet"] = t
             s["greeted"] += len(names)
             who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
@@ -388,7 +392,8 @@ class Host:
             here_now = self._here(chan)
             pool = [n for n in spoke + self.members(chan) if n.lower() not in new and not self.is_ours(n)
                     and n.lower() in here_now and not is_minor(n) and not self.is_owner(n)]
-            self._welcome(s, who, pool[0] if pool else "", self._human(chan, LULL_WINDOW))
+            # Nobody else is named any more (2026-12-04), so nobody else has to be here.
+            self._welcome(s, who, "", self._human(chan, LULL_WINDOW))
             return
 
         g = s["greet_for"]
@@ -494,7 +499,7 @@ class Host:
                   + (f" and get them talking with {other} (name both): a fresh, personal question for "
                      f"the two of them, or a hook from the recent chat." if other
                      else ", and ask them something fresh and personal.")
-                  + " Under 16 words. Never bring up TV shows or serials - food, chai, weather, traffic, music instead. No explanation. Only mention things that are IN the recent lines — "
+                  + " Under 16 words. Never bring up TV shows or serials - food, weather, traffic, music instead, and not chai again. No explanation. Only mention things that are IN the recent lines — "
                     "never invent what anyone said, posted or did." + self._dont_repeat())
         first = re.split(r",| and ", who)[0].strip()
         s["busy"] = True
