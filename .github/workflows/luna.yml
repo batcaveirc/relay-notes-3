@@ -96,6 +96,10 @@ jobs:
           # What the owner told her (utils/ownermemory.py), sealed with MEMORY_KEY.
           OWNER_MEMORY: ${{ vars.OWNER_MEMORY }}
           MEMORY_KEY: ${{ secrets.MEMORY_KEY }}
+          # Brownie-point trivia (utils/quiz.py): scores and questions learned from #trivia, sealed.
+          TRIVIA_SCORES: ${{ vars.TRIVIA_SCORES }}
+          TRIVIA_BANK: ${{ vars.TRIVIA_BANK }}
+          TRIVIA_SOURCE: ${{ vars.TRIVIA_SOURCE || '#trivia' }}
           # What she knows about each regular (utils/regulars.py). A SECRET: this repo is public.
           USER_NOTES: ${{ secrets.USER_NOTES }}
           # .img (2026-12-01): the same Cloudflare Workers AI account DarkClaw draws with.

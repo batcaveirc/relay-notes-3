@@ -253,7 +253,7 @@ class SharedCommands:
                 f"{p}calc 5 x 89 · {p}weather [city] · {p}8ball · {p}dadjoke · "
                 f"{p}fact · {p}icebreaker · {p}speak <text> (a voice clip) · {p}img <what to draw> · "
                 f"{p}hug|pat|slap|bite|poke|highfive|cheer "
-                f"<nick> · {p}trivia (one question; ops can run {p}trivia on)"
+                f"<nick> · {p}trivia (one question; ops can run {p}trivia on) · {p}top · {p}points [nick] (brownie points 🍫)"
             )
         if sub in ("mod", "moderation"):
             # Operators only. The owner asked that ordinary users neither use the

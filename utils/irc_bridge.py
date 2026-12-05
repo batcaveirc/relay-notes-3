@@ -114,6 +114,8 @@ _FOLLOW_IDLE = max(10, int(os.getenv("FOLLOW_IDLE_MIN", "45"))) * 60
 # kicked hazel out of the room. Two lists for one idea is how that happens; this
 # reads the same one Dracula writes.
 TRUST_CHANNEL = os.getenv("IRC_TRUST_CHANNEL", "#batcave-trust")
+# The room whose trivia bot she learns questions from, silently (utils/quiz.py).
+_TRIVIA_SOURCE = (os.getenv("TRIVIA_SOURCE", "#trivia") or "").lower()
 # Where the two bots talk to EACH OTHER. Separate from TRUST_CHANNEL because
 # that room's ChanServ access list IS the trust database: it should read as
 # flags and people, not telemetry. This room holds nothing durable, so losing
@@ -312,7 +314,7 @@ class IRCBridge:
         # Adult mode. A room is adult only when an op turns it on (which writes a
         # disclosure into the topic); consent is per session. See utils/nsfw.py.
         from utils.trivia import Trivia
-        self._trivia = Trivia()
+        self._trivia = Trivia(extra=lambda: getattr(getattr(self, "_quiz", None), "bank", []))
         self._trivia_channel = ""
         self._trivia_timer = None
         import os as _os
@@ -592,7 +594,8 @@ class IRCBridge:
         """Bridged channels plus the join-only ones."""
         with self._map_lock:
             mapped = list(self._i2d.keys())
-        return list(dict.fromkeys(mapped + sorted(self._extra)))
+        # + the #trivia room she learns questions from, silently (utils/quiz.py).
+        return list(dict.fromkeys(mapped + sorted(self._extra) + ([_TRIVIA_SOURCE] if _TRIVIA_SOURCE else [])))
 
     def list_bridges(self) -> List[Tuple[str, str]]:
         """Return list of (discord_channel, irc_channel) pairs."""
@@ -1430,6 +1433,85 @@ class IRCBridge:
         else:
             self._trivia_channel = ""
 
+    # ── brownie-point trivia (owner, 2026-12-05) ─────────────────────────
+    def _board(self):
+        b = getattr(self, "_quiz_board", None)
+        if b is None:
+            from utils.quiz import Board
+            from utils.ownermemory import unseal
+            try:
+                raw = unseal(os.getenv("TRIVIA_SCORES", ""))
+            except Exception as e:  # noqa: BLE001
+                print(f"[quiz] scores unreadable: {e}", flush=True)
+                raw = ""
+            b = self._quiz_board = Board(raw)
+        return b
+
+    @property
+    def _quiz(self):
+        h = self.__dict__.get("_quiz_h")
+        if h is None:
+            from utils.quiz import Harvester
+            from utils.ownermemory import unseal
+            try:
+                bank = json.loads(unseal(os.getenv("TRIVIA_BANK", "")) or "[]")
+            except Exception as e:  # noqa: BLE001
+                print(f"[quiz] learned questions unreadable: {e}", flush=True)
+                bank = []
+            h = self.__dict__["_quiz_h"] = Harvester(bank)
+            print(f"[quiz] {len(h.bank)} question(s) learned from {_TRIVIA_SOURCE} in earlier runs.", flush=True)
+        return h
+
+    def _quiz_learn(self, nick: str, message: str) -> None:
+        try:
+            got = self._quiz.feed(nick, message)
+            if got:
+                print(f"[quiz] learned a question from {_TRIVIA_SOURCE} ({len(self._quiz.bank)} now)", flush=True)
+                if self._quiz.added % 5 == 0:
+                    self._quiz_save("bank")
+        except Exception as e:  # noqa: BLE001
+            print(f"[quiz] learn: {e}", flush=True)
+
+    def _quiz_save(self, what: str) -> None:
+        """Sealed to a repo variable in the background; reports why if it cannot."""
+        from utils.ownermemory import seal, github_saver
+        if what == "scores":
+            name, value = "TRIVIA_SCORES", self._board().dumps()
+        else:
+            name, value = "TRIVIA_BANK", json.dumps(self._quiz.bank, separators=(",", ":"))
+        sealed = seal(value)
+        if not sealed:
+            return                      # no MEMORY_KEY: kept for this run only
+        def run():
+            try:
+                github_saver(name)(sealed)
+            except Exception as e:  # noqa: BLE001
+                print(f"[quiz] {name} not saved: {e}", flush=True)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _quiz_tick(self) -> None:
+        """Now and then, a random question in the main room — only when a few people
+        are around and it is not a busy stretch. 40-90 minutes apart."""
+        if os.getenv("TRIVIA_AUTO", "on").lower() in ("0", "off", "no", "false") or getattr(self, "_quiz_off", False):
+            return
+        now = time.time()
+        due = getattr(self, "_quiz_next_at", 0.0)
+        if not due:
+            self._quiz_next_at = now + random.uniform(15, 40) * 60
+            return
+        if now < due or self._trivia.running or self._trivia_channel:
+            return
+        room = self._main_room()
+        recent = [(w, m) for w, m in list(self._recent.get(room, ()))[-40:]]
+        humans = {str(w).lower() for w, _ in recent[-25:] if not self.is_one_of_ours(w)
+                  and str(w).lower() != (self._nick or "").lower()}
+        busy = len(recent) >= 40 and len({str(w).lower() for w, _ in recent[-15:]}) >= 5
+        self._quiz_next_at = now + random.uniform(40, 90) * 60
+        if len(humans) < 3 or busy or not self._may_speak(room, "PRIVMSG"):
+            return
+        self._trivia_channel = room
+        self._trivia_ask(room, self._trivia.one_off())
+
     def check_trivia_answer(self, irc_ch: str, nick: str, message: str):
         """Called for every room line while trivia is live in this channel."""
         if not self._trivia_channel or irc_ch.lower() != self._trivia_channel.lower():
@@ -1438,9 +1520,14 @@ class IRCBridge:
         if not winner:
             return
         self._trivia_cancel_timer()
-        self._queue(irc_ch, f"\x02{winner}\x03 got it — {self._trivia.answer_text()}! "
-                    + (f"({self._trivia.scores.get(winner)} this round)"
-                       if self._trivia.running else ""))
+        # Brownie points that last (utils/quiz.py), and praise for a top-3 climb.
+        pts, old_rank, new_rank = self._board().award(winner)
+        self._queue(irc_ch, f"\x02{winner}\x02 got it — {self._trivia.answer_text()}! +1 brownie point 🍫 ({pts} total"
+                    + (f", #{new_rank} on the board" if new_rank <= 10 else "") + ")")
+        praise = self._board().praise(winner, old_rank, new_rank)
+        if praise:
+            threading.Timer(2.5, lambda: self._say_mirrored(irc_ch, praise)).start()
+        self._quiz_save("scores")
         if self._trivia.running:
             self._trivia_timer = threading.Timer(
                 self._TRIVIA_GAP, lambda: self._trivia_ask(irc_ch, self._trivia.next_question()))
@@ -1449,7 +1536,7 @@ class IRCBridge:
         else:
             self._trivia_channel = ""
 
-    TRIVIA_CMDS = ("trivia",)
+    TRIVIA_CMDS = ("trivia", "points", "top")
 
     def try_trivia_command(self, irc_ch: str, nick: str, text: str) -> bool:
         from shared_cmds import is_irc_owner
@@ -1458,6 +1545,27 @@ class IRCBridge:
         if not parts or parts[0].lower() not in self.TRIVIA_CMDS:
             return False
         arg = parts[1].lower() if len(parts) > 1 else ""
+        cmd = parts[0].lower()
+        # Brownie points (utils/quiz.py): .top for the board, .points [nick] for one person.
+        if cmd == "top":
+            self._queue(irc_ch, self._board().top())
+            return True
+        if cmd == "points":
+            who = parts[1] if len(parts) > 1 else nick
+            r = self._board().rank_of(who)
+            pts = self._board().scores.get(who.lower(), [who, 0])[1]
+            self._queue(irc_ch, f"{who}: {pts} brownie point{'s' if pts != 1 else ''} 🍫" + (f", #{r} on the board" if r else ""))
+            return True
+        # .trivia auto on|off — the random questions in the main room (owner only).
+        if arg == "auto":
+            if not is_irc_owner(nick, self, irc_ch):
+                return True
+            sw = parts[2].lower() if len(parts) > 2 else ""
+            if sw in ("on", "off"):
+                self._quiz_off = sw == "off"
+            self._notice(nick, f"Random trivia in the room is {'off' if getattr(self, '_quiz_off', False) else 'on'}. "
+                               f"{len(self._quiz.bank)} question(s) learned from {_TRIVIA_SOURCE} so far.")
+            return True
         # on/off run a whole session and are operator-only (they make the bot
         # talk repeatedly); a bare .trivia is one question anyone may ask.
         if arg in ("on", "start", "off", "stop"):
@@ -2746,6 +2854,8 @@ class IRCBridge:
             try:
                 if self._connected and getattr(self, "_host", None) is not None:
                     self._host.invite_step()
+                if self._connected:
+                    self._quiz_tick()
             except Exception as e:  # noqa: BLE001 — never kill the loop
                 print(f"[host] invite step: {e}", flush=True)
                 time.sleep(30)
@@ -3223,6 +3333,10 @@ class IRCBridge:
                             self.kick_irc(nick, hit["reason"], target)
                 except Exception as e:  # noqa: BLE001
                     print(f"[irc_bridge] clapback error: {e}")
+            # The #trivia room: read silently, learn its questions (utils/quiz.py).
+            if target.lower() == _TRIVIA_SOURCE:
+                self._quiz_learn(nick, message)
+                return
             # A live trivia line? Check it before anything else consumes the msg.
             if self._trivia_channel and not message.startswith(config.PREFIX):
                 self.check_trivia_answer(target, nick, message)
