@@ -30,6 +30,7 @@ turns into content nobody agreed to.
 """
 from __future__ import annotations
 
+import os
 import re
 
 import random
@@ -123,8 +124,11 @@ class Nsfw:
     def set_room(self, channel: str, on: bool) -> bool:
         """Switch a room; True if that changed anything."""
         c = _norm(channel)
-        was = c in self._toggled
+        was = self.room_is_adult(channel)
         (self._toggled.add if on else self._toggled.discard)(c)
+        # .nsfw off must hold even though every room is adult by default.
+        off = self.__dict__.setdefault("_forced_off", set())
+        (off.discard if on else off.add)(c)
         return was != on
 
     def toggled_rooms(self) -> list:
@@ -135,6 +139,11 @@ class Nsfw:
         # Adult if the owner pre-declared it, OR the topic carries the marker
         # (from .nsfw on). Either way the topic ends up disclosing it.
         c = _norm(channel)
+        # Every room is adult unless switched off there (owner, 2026-12-05: "make
+        # sure the bots are nsfw capable automatically on whichever room they join
+        # in"). NSFW_ALL=off goes back to per-room switching.
+        if os.getenv("NSFW_ALL", "on").lower() not in ("0", "off", "no", "false"):
+            return c not in self.__dict__.get("_forced_off", set())
         if c in self._adult_rooms or (c.startswith("#") and c.lstrip("#") in
                                       {r.lstrip("#") for r in self._adult_rooms}):
             return True

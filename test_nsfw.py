@@ -10,6 +10,8 @@ someone opted in too — the guardrail the reference bot never had.
 """
 import sys
 
+import os
+os.environ["NSFW_ALL"] = "off"   # this file tests per-room switching; the default (all rooms adult) is checked at the end
 from utils.nsfw import Nsfw, TOPIC_MARK
 
 fails = 0
@@ -136,6 +138,15 @@ c("but someone who typed .boundaries is not targeted",
   not any(x.startswith("MSG #room") for x in b2.sent if "tempt" not in x.lower()) or
   all("bob" not in x for x in b2.sent if x.startswith("MSG #room")),
   f"{b2.sent}")
+
+# 2026-12-05 owner: "nsfw capable automatically on whichever room they join in".
+os.environ["NSFW_ALL"] = "on"
+from utils.nsfw import Nsfw as _N
+_n = _N()
+_ok = _n.room_is_adult("#anyroom") and (_n.set_room("#anyroom", False) or True) and not _n.room_is_adult("#anyroom")
+_c = globals().get("check") or globals().get("c")
+if _c:
+    _c("by default every room is adult, and .nsfw off still switches one off", _ok)
 
 print(f"\n{fails} FAILED" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

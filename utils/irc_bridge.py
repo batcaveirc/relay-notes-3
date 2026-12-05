@@ -1439,6 +1439,36 @@ class IRCBridge:
         else:
             self._trivia_channel = ""
 
+    def _holds_ops(self, chan: str) -> bool:
+        p = self._prefixes.get(f"{chan.lower()}|{(self._nick or '').lower()}", "") or ""
+        return any(ch in p for ch in "~&@%")
+
+    def _clapback_say(self, chan: str, nick: str, message: str, hit: dict) -> None:
+        """A diss that answers what was actually said (owner, 2026-12-05: "they can
+        clapback with disses too depending on what was said"); the canned line if
+        the AI is slow or fails. Through _say_mirrored, so a slur never goes out."""
+        if self.loop is None:
+            self._say_mirrored(chan, hit["line"])
+            return
+        nsfw = self._nsfw.room_is_adult(chan)
+
+        async def diss():
+            from cogs.ai_cog import ask
+            return await asyncio.wait_for(ask(
+                f'{nick} just said this in the room, attacking {hit.get("who", "one of yours")}: "{str(message)[:300]}"\n'
+                f"Clap back at {nick} with ONE sharp, witty diss in English that answers what they actually said - roast "
+                f"them, defend {hit.get('who', 'them')}. Under 18 words, start with their name. "
+                + ("Swearing is fine here. " if nsfw else "No swearing. ")
+                + "Never a slur, never a threat, nothing about their family.", max_tokens=120, me=self._nick), 6.0)
+
+        def done(f):
+            try:
+                line = " ".join(str(f.result() or "").split()).strip("\"'")
+            except Exception:  # noqa: BLE001
+                line = ""
+            self._say_mirrored(chan, line if line and len(line) <= 200 else hit["line"])
+        asyncio.run_coroutine_threadsafe(diss(), self.loop).add_done_callback(done)
+
     # ── what people have said about themselves (owner, 2026-12-05) ───────
     def _facts(self):
         f = getattr(self, "_people_facts", None)
@@ -3362,15 +3392,20 @@ class IRCBridge:
                         nsfw=self._nsfw.room_is_adult(target),
                     )
                     if hit:
-                        self._queue(target, hit["line"])
+                        # DarkClaw answers when it is in the room; two clapbacks is a pile-on.
+                        if not self._dj_in(target):
+                            self._clapback_say(target, nick, message, hit)
                         # Proportion, not reflex: a mild insult gets the line
                         # and nothing else, abuse goes through the ladder Luna
                         # already has (devoice first), and only a threat in a
-                        # room she is opped in removes somebody.
-                        if hit["tier"] >= 2:
-                            self.moderator._act(target, nick, hit["reason"])
-                        if hit["tier"] >= 3 and self._may_speak(target, "PRIVMSG"):
-                            self.kick_irc(nick, hit["reason"], target)
+                        # room she is opped in removes somebody. And only where
+                        # she HOLDS ops (owner, 2026-12-04: no mod actions, or any
+                        # sign of them, in a room where she is not a moderator).
+                        if self._holds_ops(target):
+                            if hit["tier"] >= 2:
+                                self.moderator._act(target, nick, hit["reason"])
+                            if hit["tier"] >= 3 and self._may_speak(target, "PRIVMSG"):
+                                self.kick_irc(nick, hit["reason"], target)
                 except Exception as e:  # noqa: BLE001
                     print(f"[irc_bridge] clapback error: {e}")
             # The #trivia room: read silently, learn its questions (utils/quiz.py).
