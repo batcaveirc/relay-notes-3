@@ -45,7 +45,16 @@ IRC_NICK          = os.getenv("IRC_NICK",          "Luna")
 IRC_NICKSERV_PASS = os.getenv("IRC_NICKSERV_PASS", "")
 IRC_NICKSERV_ACCOUNT = os.getenv("IRC_NICKSERV_ACCOUNT", "") or IRC_NICK
 IRC_CHANNEL       = os.getenv("IRC_CHANNEL",       "#BatCave")
-IRC_REALNAME      = os.getenv("IRC_REALNAME", "Keeping the night company")
+# What most of the room shows (WHO of #batcave, 2026-12-22): webchat / Kiwi IRC User.
+# A fixed line of our own ("Here for the vibes") marked the bots.
+IRC_REALNAME      = os.getenv("IRC_REALNAME", "") or "Kiwi IRC User"
+IRC_IDENT         = os.getenv("IRC_IDENT", "") or "webchat"
+# No vhost unless VHOST=on (2026-12-22); rooms that banned the old one are kept
+# out of by utils/banwatch.py.
+IRC_VHOST         = os.getenv("VHOST", "off").strip().lower() in ("1", "on", "true", "yes")
+# Our bots' login accounts, hashed (the repo is public): with vhosts off and nicks
+# random, the account is the one thing a sibling cannot change.
+OUR_ACCOUNT_HASHES = {h.strip() for h in (os.getenv("OUR_ACCOUNT_HASHES", "") or "6582eb2b8a029a21,09b6d2197b2ee848").split(",") if h.strip()}
 
 # ── AI ────────────────────────────────────────────────────────────────────────
 
@@ -112,6 +121,9 @@ if IRC_NICK_PICK_AT_CONNECT:
         # else; the collision pattern tripped the operator even though our
         # IDENTIFY targets the correct account. "Mortis47" has no owner.
         _pick = f"{_random.choice(_pool)}{_random.randint(2, 99)}"
+        if not IRC_NICK_POOL:
+            from utils.nickmaker import NickMaker
+            _pick = NickMaker("indian").next() or _pick
         print(f"[config] Connect-time nick variation: starting as {_pick!r} instead of {IRC_NICK!r}")
         IRC_NICK = _pick
 # Longest nick the network accepts; over it the NICK is rejected, which looks

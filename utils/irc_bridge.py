@@ -114,6 +114,10 @@ _FOLLOW_IDLE = max(10, int(os.getenv("FOLLOW_IDLE_MIN", "45"))) * 60
 # kicked hazel out of the room. Two lists for one idea is how that happens; this
 # reads the same one Dracula writes.
 TRUST_CHANNEL = os.getenv("IRC_TRUST_CHANNEL", "#batcave-trust")
+
+# How a clapback is written (owner, 2026-12-22): roast the attacker in their own
+# language and tone; never cast the person defended as a victim.
+from utils.ownerguard import ROAST_RULE, VICTIM_FRAMING  # noqa: E402
 # The room whose trivia bot she learns questions from, silently (utils/quiz.py).
 _TRIVIA_SOURCE = (os.getenv("TRIVIA_SOURCE", "#trivia") or "").lower()
 # Where the two bots talk to EACH OTHER. Separate from TRUST_CHANNEL because
@@ -282,6 +286,23 @@ class IRCBridge:
         self._warned_no_loop = False
         # Rooms that refused our JOIN, and how often we have asked to be let in.
         self._locked_out: Dict[str, int] = {}
+        # The owner's switches (.off / .on / .autoai), kept across restarts, and
+        # the rooms that refused or removed us (2026-12-22).
+        from utils.switches import Switches
+        from utils.autoai import AutoAi
+
+        def _save_switches(j: str) -> None:
+            from utils.ownermemory import github_saver
+            threading.Thread(target=github_saver("BOT_SWITCHES"), args=(j,), daemon=True).start()
+        self._switches = Switches(raw=os.getenv("BOT_SWITCHES", ""), save=_save_switches)
+        if self._switches.off:
+            print("[switch] I was switched OFF before the restart — silent until .on", flush=True)
+        self._autoai = AutoAi()
+        self._stay_out: Dict[str, Tuple[float, str]] = {}
+        self._ban_check: Dict[str, list] = {}
+        self._ban_checked: Dict[str, float] = {}
+        self._acct: Dict[str, str] = {}
+        self._nickmaker = None
 
         # Seed default bridge from config
         _d_def = getattr(config, "BRIDGE_CHANNEL", "").lower()
@@ -1206,6 +1227,8 @@ class IRCBridge:
         """
         if self.loop is None or not prompt.strip():
             return False
+        if self._switches.silent(irc_ch):
+            return False          # .off: not one token spent
         # Feature #25: per-room AI toggle. If this room's AI is turned off, bail
         # before cooldown accounting so the toggle feels crisp.
         if irc_ch.lower() in self._ai_disabled_rooms:
@@ -1467,17 +1490,17 @@ class IRCBridge:
             from cogs.ai_cog import ask
             return await asyncio.wait_for(ask(
                 f'{nick} just said this in the room, attacking {hit.get("who", "one of yours")}: "{str(message)[:300]}"\n'
-                f"Clap back at {nick} with ONE sharp, witty diss in English that answers what they actually said - roast "
-                f"them, defend {hit.get('who', 'them')}. Under 18 words, start with their name. "
-                + ("Swearing is fine here. " if nsfw else "No swearing. ")
-                + "Never a slur, never a threat, nothing about their family.", max_tokens=120, me=self._nick), 6.0)
+                f"Clap back at {nick} with ONE sharp, witty roast that answers what they actually said. Under 18 "
+                f"words, start with their name. {ROAST_RULE}" + ("" if nsfw else " This room is not adult: no swearing."),
+                max_tokens=120, me=self._nick), 6.0)
 
         def done(f):
             try:
                 line = " ".join(str(f.result() or "").split()).strip("\"'")
             except Exception:  # noqa: BLE001
                 line = ""
-            self._say_mirrored(chan, line if line and len(line) <= 200 else hit["line"])
+            ok = line and len(line) <= 200 and not VICTIM_FRAMING.search(line)
+            self._say_mirrored(chan, line if ok else hit["line"])
         asyncio.run_coroutine_threadsafe(diss(), self.loop).add_done_callback(done)
 
     # ── what people have said about themselves (owner, 2026-12-05) ───────
@@ -1639,6 +1662,124 @@ class IRCBridge:
 
     TRIVIA_CMDS = ("trivia", "points", "top")
 
+    # ── The owner's switches (2026-12-22) ─────────────────────────────────────
+    _ROOM_ARG_NATIVE = {"join", "part", "follow", "unfollow", "topic", "invite", "ircjoin", "ircleave"}
+    SWITCH_CMDS = ("off", "on", "autoai")
+
+    def _is_main_mod(self, nick: str) -> bool:
+        """The owner, configured owners, or an operator of OUR rooms — never an op
+        of some other room she sits in."""
+        from shared_cmds import is_strict_owner
+        if is_strict_owner(nick):
+            return True
+        return any(self.has_prefix(r, nick) for r in self._home_rooms())
+
+    def _room_for_command(self, target: str, nick: str, text: str):
+        """`.cmd #room …` — any command, for another room, from any room (owner,
+        2026-12-22). Answers still go privately to whoever typed it."""
+        parts = text[len(config.PREFIX):].split()
+        if len(parts) >= 2 and parts[1].startswith("#") and parts[0].lower() not in self._ROOM_ARG_NATIVE \
+                and self._is_main_mod(nick):
+            room = parts[1]
+            print(f"[cmd] {nick} {config.PREFIX}{parts[0]} for {room}", flush=True)
+            self.__dict__["_room_given"] = room
+            return room, config.PREFIX + " ".join([parts[0]] + parts[2:])
+        self.__dict__["_room_given"] = ""
+        return target, text
+
+    def try_switch_command(self, irc_ch: str, nick: str, text: str, only_switches: bool = False) -> bool:
+        """`.off` / `.on` (the whole bot, or `.off #room`) and `.autoai [#room] on|off`."""
+        if not text.startswith(config.PREFIX):
+            return False
+        if only_switches:
+            irc_ch, text = self._room_for_command(irc_ch, nick, text)
+        parts = text[len(config.PREFIX):].split()
+        if not parts or parts[0].lower() not in self.SWITCH_CMDS:
+            return False
+        cmd = parts[0].lower()
+        if not self._is_main_mod(nick):
+            self._notice(nick, "Only the owner and main mods can do that.")
+            return True
+        room = self.__dict__.get("_room_given", "")
+        sw = self._switches
+        sw.bypass = True
+        try:
+            if cmd in ("off", "on"):
+                sw.set_off(cmd == "off", room)
+                if room:
+                    self._notice(nick, f"On again in {room}." if cmd == "on"
+                                 else f"Off in {room}: I won't say or do anything there until .on {room}.")
+                else:
+                    self._notice(nick, "On again — back to normal everywhere." if cmd == "on"
+                                 else "Off everywhere: no chat, no moderation, no relay, nothing, until someone with access types .on.")
+                print(f"[switch] {nick} .{cmd}{' ' + room if room else ''}", flush=True)
+                return True
+            sub = parts[1].lower() if len(parts) > 1 else "status"
+            if sub == "on":
+                if not self._is_ours_room(irc_ch):
+                    self._notice(nick, f"Auto AI runs in my own rooms ({', '.join(sorted(self._home_rooms()))}).")
+                    return True
+                sw.set_auto(irc_ch, True)
+                self._ai_disabled_rooms.discard(irc_ch.lower())
+                try:
+                    st = self._host.on(irc_ch)
+                    if isinstance(st, dict):
+                        st["lively"] = True
+                except Exception as e:  # noqa: BLE001
+                    print(f"[autoai] host on: {e}", flush=True)
+                self._notice(nick, f"Auto AI ON in {irc_ch}: I'll join in on what people say, start things when it "
+                                   f"goes quiet and welcome newcomers. .autoai {irc_ch} off to stop.")
+            elif sub == "off":
+                sw.set_auto(irc_ch, False)
+                st = getattr(self._host, "rooms", {}).get(irc_ch.lower())
+                if isinstance(st, dict):
+                    st["lively"] = False
+                self._notice(nick, f"Auto AI OFF in {irc_ch}: I answer when spoken to, nothing more.")
+            else:
+                on = sw.auto(irc_ch)
+                self._notice(nick, f"Auto AI is {'ON' if on else 'OFF'} in {irc_ch}"
+                                   + (f" — {self._autoai.status(irc_ch)}." if on else "."))
+            print(f"[autoai] {nick} .autoai {irc_ch} {sub}", flush=True)
+            return True
+        finally:
+            sw.bypass = False
+
+    def _maybe_join_in(self, room: str, nick: str, message: str) -> None:
+        """.autoai: join in on an open line said to the room (utils/autoai.py)."""
+        try:
+            if not self._switches.auto(room) or room.lower() in self._ai_disabled_rooms:
+                return
+            if self.is_one_of_ours(nick) or self._is_ours_nick(nick) or re.search(r"serv$|^chanbot$|^cloudbot$|^britty$|^trivia", nick, re.I) \
+                    or is_minor(nick):
+                return
+            # DarkClaw takes it when she is in the room: one of us joining in is enough.
+            present = self._nicks.get(room.lower(), set())
+            if any(self.is_one_of_ours(n) for n in present if n.lower() != (self._nick or "").lower()) and random.random() < 0.5:
+                return
+            buf = list(self._recent.get(room.lower(), []))
+            since = 0
+            for n, _m in reversed(buf[:-1]):
+                if n.lower() == (self._nick or "").lower() or self.is_one_of_ours(n):
+                    break
+                since += 1
+            ours_at = self.__dict__.get("_ours_at", {}).get(room.lower(), 0.0)
+            first = message.split()[0].strip(":,").lower() if message.split() else ""
+            # Aimed at someone: their name first, whether from the member list or
+            # someone who has just spoken (a nick list can lag a fresh join).
+            people = {p.lower() for p in present} | {n.lower() for n, _m in buf[-30:]}
+            people.discard((self._nick or "").lower()); people.discard(nick.lower())
+            aimed = first in people or any(len(first) >= 3 and p.startswith(first) for p in people)
+            why = self._autoai.decide(room, message, aimed_elsewhere=aimed, last_ours_at=ours_at,
+                                      human_lines_since_ours=since if ours_at else 99)
+            if not why:
+                return
+            from utils.autoai import JOIN_NOTE
+            self._autoai.joined(room)
+            print(f"[autoai] joining in on {nick} in {room} ({why})", flush=True)
+            self.ask_luna(room, nick, message, note=JOIN_NOTE)
+        except Exception as e:  # noqa: BLE001 — never kill the reader
+            print(f"[autoai] {e}", flush=True)
+
     def try_trivia_command(self, irc_ch: str, nick: str, text: str) -> bool:
         from shared_cmds import is_irc_owner
         body = text[len(config.PREFIX):] if text.startswith(config.PREFIX) else ""
@@ -1767,6 +1908,8 @@ class IRCBridge:
         # The shadow rooms too, unless the room refused us (ban / invite-only).
         rooms += [r for r in sorted(self._shadow) if r.lower() not in getattr(self, "_locked_out", {})]
         for room in dict.fromkeys(rooms):
+            if self._staying_out(room) or self._switches.off:
+                continue
             if self.is_nick_in_channel(self._nick, room) or now - tried.get(room.lower(), 0) < 600:
                 continue
             tried[room.lower()] = now
@@ -2482,7 +2625,7 @@ class IRCBridge:
         except Exception as e:  # noqa: BLE001 — recovery must never kill the loop
             print(f"[irc_bridge] Nick reclaim failed: {e}")
 
-    def quit(self, message: str = "Luna fades into the moonlight...") -> None:
+    def quit(self, message: str = "Leaving") -> None:
         """Leave cleanly. Without this the session lingers until ping-timeout
         and the NEXT run finds its own nick taken — which is how a bot ends up
         as Luna1_ every handoff. GitHub Actions sends SIGTERM at the 6h cap, so
@@ -2510,7 +2653,7 @@ class IRCBridge:
         self._running = False
         if self._sock:
             try:
-                self._raw("QUIT :Luna fades into the moonlight...")
+                self._raw("QUIT :Leaving")
                 self._sock.close()
             except Exception:
                 pass
@@ -2526,6 +2669,9 @@ class IRCBridge:
         (host, AI replies); relayed Discord messages go through _queue directly,
         or they would echo straight back to Discord.
         """
+        if re.match(r"^\s*skip\b[\s.!]*$", text or "", re.I):
+            return      # the AI had nothing worth adding to a join-in (.autoai)
+        self.__dict__.setdefault("_ours_at", {})[irc_channel.lower()] = time.time()
         # The owner's fonts and a colour on IRC (utils/style.py, as DarkClaw);
         # Discord gets the same letters without IRC colour codes.
         # What she says herself: lenient (adult talk passes); only sexual+minor,
@@ -2827,13 +2973,13 @@ class IRCBridge:
         # message-tags (2026-11-30): lets a voice link carry the web chat's
         # audio tag so it shows as a player. Incoming tags are parsed first thing.
         self._cap_tags = False
-        self._raw("CAP REQ :server-time message-tags")
+        self._raw("CAP REQ :server-time message-tags extended-join account-notify")
         self._raw("CAP END")
         # NOT rate-limited: this is registration, not a nick change — the server
         # has not acknowledged us yet, and refusing it would leave the bot unable
         # to connect at all rather than merely wearing the wrong name.
         self._raw(f"NICK {config.IRC_NICK}")
-        self._raw(f"USER {config.IRC_NICK} 0 * :{config.IRC_REALNAME}")
+        self._raw(f"USER {config.IRC_IDENT or config.IRC_NICK} 0 * :{config.IRC_REALNAME}")
 
         buf = ""
         silent_rounds = 0
@@ -3016,6 +3162,20 @@ class IRCBridge:
         hm = re.match(r"^:([^!\s]+)!(\S+)\s+JOIN\b", line)
         if hm and isinstance(getattr(self, "_hosts", None), dict):
             self._hosts[hm.group(1).lower()] = hm.group(2)
+        # Login accounts (extended-join, account-notify, WHOX 354 token 152): how she
+        # knows DarkClaw now that vhosts are off and nicks are random.
+        am = (re.match(r"^:([^!\s]+)!\S+\s+JOIN\s+\S+\s+(\S+)\s+:", line)
+              or re.match(r"^:([^!\s]+)!\S+\s+ACCOUNT\s+:?(\S+)", line)
+              or re.match(r"^:\S+\s+354\s+\S+\s+152\s+(\S+)\s+(\S+)", line))
+        if am:
+            self.__dict__.setdefault("_acct", {})
+            a = am.group(2)
+            if a in ("*", "0"):
+                self._acct.pop(am.group(1).lower(), None)
+            else:
+                self._acct[am.group(1).lower()] = a
+        if re.match(r"^:\S+\s+900\s", line) and not config.IRC_VHOST:
+            self._raw("PRIVMSG HostServ :OFF")     # a later re-login re-applies the vhost
 
         # PING keepalive
         if line.startswith("PING"):
@@ -3107,7 +3267,14 @@ class IRCBridge:
             # +I hides our channel list from other people's WHOIS. No -x: +x is
             # the cloak, and removing it would expose the runner's real address.
             self._raw(f"MODE {config.IRC_NICK} +gIiR")
-            self._raw("PRIVMSG HostServ :ON")     # reapply the vhost
+            # No vhost by default (owner, 2026-12-22): a fixed vhost marked her under
+            # every nick and let one room's ban follow her. Dropped right after the
+            # login applied it, before any JOIN, so no room sees it.
+            if config.IRC_VHOST:
+                self._raw("PRIVMSG HostServ :ON")
+            else:
+                self._raw("PRIVMSG HostServ :OFF")
+                time.sleep(1.0)
             # Re-join ALL mapped IRC channels
             for ch in self.all_channels():
                 self._raw(f"JOIN {ch}")
@@ -3184,6 +3351,40 @@ class IRCBridge:
         #
         # Three attempts per room per connection. Asking a service in a loop when
         # it is going to refuse is a flood, not persistence.
+        if num in ("367", "368"):
+            parts = line.split()
+            ch = (parts[3] if len(parts) > 3 else "").lower()
+            if ch in self.__dict__.get("_ban_check", {}):
+                if num == "367" and len(parts) > 4:
+                    self._ban_check[ch].append(parts[4])
+                    return
+                if num == "368":
+                    from utils.banwatch import banned_us
+                    masks = self._ban_check.pop(ch)
+                    host = (self._hosts.get((self._nick or "").lower()) or "")
+                    hit = banned_us(masks, {"nick": self._nick, "ident": host.split("@")[0] or config.IRC_IDENT,
+                                            "host": host.split("@")[-1] if "@" in host else "",
+                                            "old_hosts": list(config.IRC_OUR_HOSTS) + ["got.my.eyes.onu", "just.here.for.fun"],
+                                            "accounts": [config.IRC_NICKSERV_ACCOUNT] if config.IRC_NICKSERV_ACCOUNT else [],
+                                            "realname": config.IRC_REALNAME, "channels": list(self._nicks.keys())})
+                    if hit:
+                        print(f"[banwatch] {parts[3]} bans {hit['why']} ({hit['mask']}) — leaving and staying out", flush=True)
+                        self._raw(f"PART {parts[3]}")
+                        self._keep_out(parts[3], "bans us", 30 * 86400)
+                    return
+        _refused = {"470": "room full (forwarded)", "471": "room full", "473": "invite-only", "474": "banned",
+                    "475": "needs a key", "477": "needs a registered nick", "489": "needs a secure connection",
+                    "520": "opers only"}
+        if num in _refused:
+            parts = line.split()
+            ch = parts[3] if len(parts) > 3 else ""
+            if ch.startswith("#") and not self._is_ours_room(ch):
+                self._keep_out(ch, _refused[num])
+                to = parts[4] if num == "470" and len(parts) > 4 else ""
+                if to.startswith("#") and not self._is_ours_room(to):
+                    print(f"[stayout] forwarded from {ch} to {to} — leaving {to}", flush=True)
+                    threading.Timer(3.0, lambda c=to: self._raw(f"PART {c}")).start()
+                return
         if num in ("473", "474", "475"):
             parts = line.split()
             ch = parts[3] if len(parts) > 3 else ""
@@ -3374,6 +3575,12 @@ class IRCBridge:
             # answering it would have Luna reply to questions from hours ago.
             if self._is_replay(getattr(self, "_last_tags", {})):
                 return
+            # .off: nothing is processed — no AI, moderation, relay or games —
+            # except the switch itself from the owner or a main mod.
+            if self._switches.silent(target if target.startswith("#") else ""):
+                if target.startswith("#") and self._is_ours_room(target) and message.startswith(config.PREFIX):
+                    self.try_switch_command(target, nick, message, only_switches=True)
+                return
 
             # Keep the live tail of the room for grounding Luna's answers. Every
             # line, not only ones aimed at her, because "who was talking" is a
@@ -3557,6 +3764,9 @@ class IRCBridge:
                     # relay for everyone in the room. They go to Discord's loop
                     # and the answer arrives through the queue, exactly as .ai
                     # already does.
+                    target, message = self._room_for_command(target, nick, message)
+                    if self.try_switch_command(target, nick, message):
+                        return
                     if self.try_trivia_command(target, nick, message):
                         return
                     if self.try_ai_toggle_command(target, nick, message):
@@ -3586,6 +3796,8 @@ class IRCBridge:
                         print(f"[irc_bridge] shared command error: {e}")
 
                 self._maybe_defend_owner(target, nick, message)
+                if not message.startswith(config.PREFIX):
+                    self._maybe_join_in(target, nick, message)
                 disc_ch = self.get_discord_for_irc(target)
                 if disc_ch is None:
                     return   # not a bridged channel
@@ -3625,6 +3837,14 @@ class IRCBridge:
         if m and m.group(1).lower() == (self._nick or "").lower():
             # In at last: forget the refusals so a later one starts fresh.
             self._locked_out.pop(m.group(2).lower().lstrip(":"), None)
+            _room = m.group(2).lstrip(":")
+            if self._is_ours_room(_room):
+                threading.Timer(2.0, lambda c=_room: self._raw(f"WHO {c} %tna,152")).start()
+            elif time.time() - self.__dict__.setdefault("_ban_checked", {}).get(_room.lower(), 0) > 6 * 3600:
+                # Someone else's room: read its bans and leave if one means us.
+                self._ban_checked[_room.lower()] = time.time()
+                self.__dict__.setdefault("_ban_check", {})[_room.lower()] = []
+                threading.Timer(2.5, lambda c=_room: self._raw(f"MODE {c} b")).start()
         if m:
             nick    = m.group(1)
             channel = m.group(2)
@@ -3709,11 +3929,12 @@ class IRCBridge:
             me_now  = (self._nick or "").lower()
             me_base = (config.IRC_NICK or "").lower()
             if victim.lower() in (me_now, me_base):
-                belongs = (
-                    ch_low in self._home_rooms()
-                    or ch_low in (self._shadow or set())
-                    or ch_low in {c.lower() for c in (self._follow or set())}
-                )
+                # Our own rooms we go straight back to. Someone else's room (shadow,
+                # follow, extra) after its op removed us — never: walking back in is
+                # how a bot gets banned (2026-12-22).
+                belongs = self._is_ours_room(ch_low)
+                if not belongs:
+                    self._keep_out(channel, f"kicked by {kicker}", 7 * 86400)
                 if belongs:
                     print(f"[irc_bridge] Kicked from {channel} by {kicker} — "
                           f"reverting nick and rejoining in 3s.", flush=True)
@@ -3991,6 +4212,11 @@ class IRCBridge:
         A vhost belongs to the connection, so Dracula@Sat.Chit.Ananda stays
         recognisable whatever it is currently called.
         """
+        acct = self.__dict__.get("_acct", {}).get(str(nick).lower())
+        if acct:
+            import hashlib
+            if hashlib.sha256(acct.lower().encode()).hexdigest()[:16] in config.OUR_ACCOUNT_HASHES:
+                return True
         host = (self._hosts.get(str(nick).lower()) or "").split("@")[-1].lower()
         if not host:
             return False
@@ -4112,6 +4338,16 @@ class IRCBridge:
             # A genuinely different name — not the one she wears, and not the
             # bare stem of it either, since Selene -> Selene12 is precisely the
             # "just changing numbers" that was rejected.
+            # No pool given: a fresh random name every time (utils/nickmaker.py),
+            # never the same one twice (owner, 2026-12-22).
+            if not config.IRC_NICK_POOL:
+                if self._nickmaker is None:
+                    from utils.nickmaker import NickMaker
+                    self._nickmaker = NickMaker("indian", avoid=lambda n: n.lower() in self._unusable_names,
+                                                max_len=self.nick_limit())
+                pick = self._nickmaker.next(self._nick or "")
+                if pick:
+                    return pick
             stem = now.rstrip("0123456789")
             bank = config.IRC_NICK_POOL or config.IRC_DEFAULT_NAMES
             options = [n for n in bank
@@ -4285,11 +4521,99 @@ class IRCBridge:
             print(f"[irc_bridge] LEAK blocked an outgoing line ({why}): {msg[:90]}", flush=True)
         return True
 
+    # The switches and auto AI make themselves on first use, so a bridge built
+    # without __init__ (tests, a half-started bridge) still works.
+    _nickmaker = None
+
+    @property
+    def _switches(self):
+        sw = self.__dict__.get("_switches_obj")
+        if sw is None:
+            from utils.switches import Switches
+            sw = self.__dict__["_switches_obj"] = Switches()
+        return sw
+
+    @_switches.setter
+    def _switches(self, v):
+        self.__dict__["_switches_obj"] = v
+
+    @property
+    def _autoai(self):
+        a = self.__dict__.get("_autoai_obj")
+        if a is None:
+            from utils.autoai import AutoAi
+            a = self.__dict__["_autoai_obj"] = AutoAi()
+        return a
+
+    @_autoai.setter
+    def _autoai(self, v):
+        self.__dict__["_autoai_obj"] = v
+
+    def _is_ours_room(self, room: str) -> bool:
+        r = (room or "").lower()
+        # Bridged rooms and the trust room: ours. Boot "extra" rooms (#desiadda…) are
+        # other people's rooms she sits in, and can refuse or remove her like any other.
+        try:
+            return r in self._home_rooms() or r == (TRUST_CHANNEL or "").lower()
+        except Exception:  # noqa: BLE001 — unsure: treat as ours, never block our own room
+            return True
+
+    def _keep_out(self, room: str, why: str, secs: float = 86400) -> None:
+        """Someone else's room refused or removed us: do not knock for a day (or
+        a week after a kick). 2026-12-22: #friendschatroom.net was joined 34 times
+        in one run — it is full and forwards everyone to #PakChaT."""
+        if not room or self._is_ours_room(room):
+            return
+        k = room.lower()
+        was = k in self.__dict__.get("_stay_out", {})
+        self.__dict__.setdefault("_stay_out", {})[k] = (time.time() + secs, why)
+        self._shadow.discard(room) if hasattr(self._shadow, "discard") else None
+        if not was:
+            print(f"[stayout] {room}: {why} — not rejoining for {round(secs / 3600)}h", flush=True)
+
+    def _staying_out(self, room: str) -> bool:
+        e = getattr(self, "_stay_out", {}).get((room or "").lower())
+        if not e:
+            return False
+        if time.time() > e[0]:
+            self._stay_out.pop(room.lower(), None)
+            return False
+        return True
+
+    _PLATFORM = re.compile(r"github|gh_pat|kv-sync|relay-notes|batcaveirc", re.I)
+
+    def _platform_safe(self, msg: str) -> str:
+        """Nothing said on IRC names where the bots run or keep things (owner,
+        2026-12-22). A room chat line that does is dropped; a notice is reworded."""
+        s = str(msg)
+        if not self._PLATFORM.search(s) and not re.search(r"\bworkflow", s, re.I):
+            return s
+        if re.match(r"^(?:@\S+ )?PRIVMSG #", s, re.I) and self._PLATFORM.search(s):
+            print("[scrub] dropped a room line that named the platform", flush=True)
+            return ""
+        for pat, to in ((r"https?://(api\.)?github(usercontent)?\.com\S*", ""), (r"\bGitHub Actions\b", "my host"),
+                        (r"\bGitHub's\b", "storage's"), (r"\bon GitHub\b", "in storage"), (r"\bto GitHub\b", "to storage"),
+                        (r"\bGitHub\b", "storage"), (r"\bGH_PAT\b", "the save key"), (r"\bworkflow(s)?\b", r"job\1"),
+                        (r"\bkv-sync-07\b|\brelay-notes-3\b|\bbatcaveirc/\S+", "my setup")):
+            s = re.sub(pat, to, s, flags=re.I)
+        return s
+
     def _raw(self, msg: str):
         if not self._sock:
             return
         if self._leak_blocked(msg):
             return
+        msg = self._platform_safe(msg)
+        if not msg:
+            return
+        sw = getattr(self, "_switches", None)
+        if sw is not None and not sw.allows(msg, self._is_ours_room):
+            return
+        if msg[:5].upper() == "JOIN ":
+            rooms = [r for r in msg[5:].split(" ")[0].split(",") if r and (self._is_ours_room(r) or not self._staying_out(r))]
+            if not rooms:
+                return
+            msg = "JOIN " + ",".join(rooms)
         try:
             # PING/PONG/QUIT bypass the cap: the protocol requires them to go
             # through promptly, and they are small, bounded and self-driven

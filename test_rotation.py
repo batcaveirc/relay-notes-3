@@ -104,8 +104,15 @@ c("an empty pool still rotates, with no configuration at all", ok and asked,
 # rejected that: "they are not changing their nicks to something different
 # everytime?" A plain rotation must now be a genuinely DIFFERENT name, and the
 # number is reserved for when that name comes back taken.
+# CHANGED ON PURPOSE 2026-12-22: with no pool the name is random
+# (utils/nickmaker.py) and comes in the room's own shapes — madhuri__77,
+# itsRiya42, Priya-27 — so a pool name plus digits is no longer the rule.
+# Still: a different name from her own, and always ending in digits.
+import re as _re
+_core = _re.sub(r"^(its|x)", "", asked, flags=_re.I).lower()
 c("she picks a genuinely different name, not her own with digits",
-  asked.rstrip("0123456789") in config.IRC_DEFAULT_NAMES, f"asked for {asked!r}")
+  _re.match(r"^[A-Za-z][A-Za-z_-]*\d+$", asked) is not None
+  and not _core.startswith(config.IRC_NICK.rstrip("0123456789").lower()), f"asked for {asked!r}")
 # CHANGED ON PURPOSE 2026-10-09. This used to require NO number unless the name
 # was taken. An operator G-lined the sibling bot for wearing "Mortis" — a bare
 # pool name owned by a real registered user — while firing NickServ IDENTIFY.

@@ -168,7 +168,10 @@ jobs:
           IRC_SERVER: ${{ secrets.IRC_SERVER || 'irc.hybridirc.com' }}
           IRC_PORT: ${{ secrets.IRC_PORT || '6697' }}
           IRC_NICK: ${{ secrets.IRC_NICK || 'Luna1' }}
-          IRC_REALNAME: ${{ secrets.IRC_REALNAME || 'Keeping the night company' }}
+          IRC_REALNAME: ${{ vars.IRC_REALNAME || 'Kiwi IRC User' }}
+          IRC_IDENT: ${{ vars.IRC_IDENT || 'webchat' }}
+          VHOST: ${{ vars.VHOST || 'off' }}
+          BOT_SWITCHES: ${{ vars.BOT_SWITCHES }}
           # ── Nick rotation ──────────────────────────────────────────────
           # ON by default and needs nothing set. With no IRC_NICK_POOL she builds
           # her own names — Luna47 — so there is nothing to choose and nothing to
@@ -183,7 +186,7 @@ jobs:
           IRC_NICK_ROTATE_MIN: ${{ secrets.IRC_NICK_ROTATE_MIN || '240' }}
           # Connect-time nick variation (parity with Dracula). Each run starts
           # under a random pool name; the first-tick rotation is suppressed.
-          IRC_NICK_PICK_AT_CONNECT: ${{ secrets.IRC_NICK_PICK_AT_CONNECT || 'off' }}
+          IRC_NICK_PICK_AT_CONNECT: ${{ vars.IRC_NICK_PICK_AT_CONNECT || 'on' }}
           IRC_NICK_MAX_PER_HOUR: ${{ secrets.IRC_NICK_MAX_PER_HOUR || '1' }}
           IRC_NICK_MAXLEN: ${{ secrets.IRC_NICK_MAXLEN || '30' }}
           # Vhosts our own bots wear. A vhost belongs to the connection, so this

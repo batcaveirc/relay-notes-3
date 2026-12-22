@@ -12,6 +12,8 @@ import json
 import re
 import time
 
+ROAST_RULE = "Roast the attacker, not a defence speech: make THEM look small and the person they went after look untouchable. Never describe that person as hurt, weak, a victim or needing protection - no \"he's not your punching bag\", \"leave him alone\", \"back off\", \"don't talk about him like that\". Answer in the attacker's own language and their own tone: if they wrote Hinglish, roast in Hinglish (Roman letters); if English, English; match how crude they were - if they swore, you can swear back just as hard; if they were mild, keep it mild. Never a slur, never a threat, nothing about their family."
+VICTIM_FRAMING = re.compile(r"punching\s*bag|leave\s+(him|her|them|\w+)\s+alone|back\s+off|don'?t\s+talk\s+(about|to)\s+(him|her)|not\s+(your|ur)\s+(target|toy)|how\s+dare|chhod\s+do|usko\s+mat", re.I)
 PER_HOUR = 30
 PER_SPEAKER = 120.0
 
@@ -43,8 +45,8 @@ class OwnerGuard:
                 f'Line from {speaker}: "{str(text)[:300]}"\n'
                 "Is it insulting, mocking, hostile, or putting him down (not friendly teasing between friends, not a "
                 'question, not neutral talk about him)? Reply with ONLY compact JSON: {"hostile":true|false,"reply":"..."} '
-                "where reply, only if hostile, is ONE short, sharp, witty line in English from you defending him, aimed "
-                f"at the speaker by name, under 18 words, plain text{' (swearing is fine here, never a slur)' if nsfw else ', no swearing'}, no threats.")
+                "where reply, only if hostile, is ONE short, sharp, witty roast of the speaker, by name, under 18 words, "
+                "plain text. " + ROAST_RULE + ("" if nsfw else " This room is not adult: no swearing."))
         except Exception as e:  # noqa: BLE001
             self.log(f"[owner] guard check failed: {e}")
             return ""
@@ -58,7 +60,7 @@ class OwnerGuard:
         if j.get("hostile") is not True:
             return ""
         line = " ".join(str(j.get("reply") or "").split())
-        if not line or len(line) > 200:
+        if not line or len(line) > 200 or VICTIM_FRAMING.search(line):
             return ""
         self.log(f"[owner] defended him against {speaker}")
         return line

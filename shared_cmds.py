@@ -310,7 +310,11 @@ class SharedCommands:
                 f"silences it again — works from anywhere. {p}mod on|off #room moderates one room. "
                 f"{p}nsfw on|off makes a room adult (uncensored models there). DarkClaw's ,aicheck "
                 f"shows what every AI key has left today. While you are away (no Vikram/Vampire in the "
-                f"room) and DarkClaw is not here either, I answer anyone who mentions you."
+                f"room) and DarkClaw is not here either, I answer anyone who mentions you. "
+                f"Switches (owner and main mods): {p}off / {p}on — I do nothing at all, then come back · "
+                f"{p}off #room / {p}on #room — one room only · {p}autoai on|off [#room] — I keep the room "
+                f"talking, joining in like a regular · any command can name a room: {p}ai #room on, "
+                f"{p}nsfw #room off."
             )
         if sub in ("irc", "bridge"):
             # .to matters most here. Two IRC rooms feed one Discord channel, so

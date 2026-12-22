@@ -9,7 +9,7 @@ import re
 
 _DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 _HINGLISH = frozenset("""
-hai hain hu hoon tha thi the nahi nhi nahin kya kyu kyun kyon kaise kaisa kaisi kaun kab kahan kidhar
+hai hain hu hoon tha thi tum itni der nahi nhi nahin kya kyu kyun kyon kaise kaisa kaisi kaun kab kahan kidhar
 yaar yar arre arey acha accha achha theek thik bhai behen didi bhaiya ji haan han haa matlab
 mera meri mere tera teri tere tumhara tumhari aap apna apni hum humko mujhe mujhko tujhe tumhe tumko usko isko
 kar karo karna karta karti kare kiya kiye raha rahi rahe gaya gayi gaye aaja aao chal chalo chalte

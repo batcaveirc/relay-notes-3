@@ -34,42 +34,72 @@ THREAT = re.compile(
     r"find\s+you|hunt\s+you|break\s+your|slit|hang\s+you)\b", re.I)
 SEVERE = re.compile(r"\b(?:fuck\s+you|f+u+c+k+|fucking|fuckin|shit)\b", re.I)
 
+# Roast the ATTACKER, in the language they used (owner, 2026-12-22). Never
+# "X is not your punching bag" - that framed him as a victim.
 POOLS = {
     1: {
         "clean": [
-            "{who} is one of mine. Take the attitude somewhere that grades on effort.",
-            "Say it to {who} again and the room will remember it longer than you will.",
-            "Careful — {who} has friends in here. You are talking to all of us.",
-            "That was a swing at {who}. It landed on the room's patience instead.",
+            "{nick}, that's the best you've got? no wonder nobody laughs at your jokes.",
+            "{nick} the confidence is impressive. the material isn't.",
+            "lol {nick}, typing big words with a small brain again.",
+            "{nick} all that effort and still not one person agrees with you."
         ],
         "nsfw": [
-            "Talk shit about {who} somewhere I can't hear you. I hear everything.",
-            "{who} is under this roof, {nick}. Pick a softer target or a shorter visit.",
-            "That mouth is brave for somebody standing in front of {who}'s friends.",
+            "{nick} that's some weak shit. come back with actual material.",
+            "{nick} talking big for someone the room forgets the second they log off.",
+            "damn {nick}, all that typing and still not funny."
         ],
+        "hi_clean": [
+            "{nick} itna dimaag lagaya aur phir bhi yahi nikla? lol",
+            "{nick} attitude full, content zero 😂",
+            "{nick} pehle khud pe kaam kar yaar, phir baat karna"
+        ],
+        "hi_nsfw": [
+            "{nick} kya bakwaas hai yaar, thoda better material la",
+            "{nick} itni bakchodi ke baad bhi koi nahi hasa 😂",
+            "{nick} bade bol, chhota dimaag. classic"
+        ]
     },
     2: {
         "clean": [
-            "That is enough. {who} is not your punching bag, and I am not your audience.",
-            "One more line like that at {who} and you can explain it to the door.",
-            "You came in swinging at {who}. The room noticed. So did I.",
+            "{nick} you sound like you lost an argument with your own keyboard.",
+            "{nick} all that anger and still zero people on your side. tough.",
+            "{nick} trying so hard to matter. it's not working."
         ],
         "nsfw": [
-            "Say that about {who} again and being muted will be the least of your problems.",
-            "That was a pathetic swing at {who}. Try it once more and find out how fast I move.",
-            "You are embarrassing yourself at {who}'s expense, and I am done being polite about it.",
+            "{nick} you type like a clown the circus fired.",
+            "{nick} that's a lot of noise from someone nobody asked. sit down.",
+            "{nick} swearing harder won't make you relevant. try a personality."
         ],
+        "hi_clean": [
+            "{nick} itna gussa kis baat ka? koi sun bhi nahi raha",
+            "{nick} keyboard pe sher, asli mein zero",
+            "{nick} chal nikal, tujhse na ho payega"
+        ],
+        "hi_nsfw": [
+            "{nick} itni gaali dekar bhi kuch ukhad nahi paya 😂",
+            "{nick} gaali dene se izzat nahi milti, dimaag chahiye",
+            "{nick} chup baith, faltu ka shor mat kar"
+        ]
     },
     3: {
         "clean": [
-            "Threats are not banter. {who} stays, you go.",
-            "You just threatened one of mine. That is the whole conversation.",
+            "{nick} threats are what people use when the brain runs out. you're done here.",
+            "{nick} big talk from behind a screen. bye."
         ],
         "nsfw": [
-            "Threaten {who} one more time and you will not finish the sentence.",
-            "That was a threat at {who}. Enjoy the door — it is the only thing here that listens to you.",
+            "{nick} tough guy behind a keyboard. bye.",
+            "{nick} threats? that's all you had? get out."
         ],
-    },
+        "hi_clean": [
+            "{nick} screen ke peeche se dhamki? bas itna hi dum hai. bye",
+            "{nick} dhamki dene walon ka yahan koi kaam nahi. chal nikal"
+        ],
+        "hi_nsfw": [
+            "{nick} keyboard pe dhamki, asli mein zero. nikal",
+            "{nick} itna hi dum tha? chal bye"
+        ]
+    }
 }
 
 REASON = {
@@ -162,7 +192,8 @@ class Clapback:
             for k, ts in list(self._last.items()):
                 if now - ts > 3600:
                     self._last.pop(k, None)
-        pool = POOLS[tier]["nsfw" if nsfw else "clean"]
+        from utils.lang import is_hindi
+        pool = POOLS[tier][("hi_" if is_hindi(msg) else "") + ("nsfw" if nsfw else "clean")]
         line = pool[min(len(pool) - 1, int(self._rng() * len(pool)))]
         return {
             "tier": tier,
