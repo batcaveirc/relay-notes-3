@@ -18,6 +18,9 @@ class Switches:
         self.off = False
         self.off_rooms: set[str] = set()
         self.autoai: set[str] = set()
+        # Rooms that kicked or banned us, kept across restarts (owner, 2026-12-22).
+        # {room: [until_epoch (0 = until the owner says .join), why]}
+        self.stay_out: dict = {}
         self.save = save
         self.log = log
         self.bypass = False
@@ -27,12 +30,17 @@ class Switches:
             self.off = bool(o.get("off"))
             self.off_rooms = {str(r).lower() for r in o.get("offRooms", [])}
             self.autoai = {str(r).lower() for r in o.get("autoai", [])}
+            self.stay_out = {str(k).lower(): list(v) for k, v in (o.get("stayOut") or {}).items()}
             self._saved = self.json()
         except Exception as e:  # noqa: BLE001
             log(f"[switch] could not read saved switches: {e}")
 
     def json(self) -> str:
-        return json.dumps({"off": self.off, "offRooms": sorted(self.off_rooms), "autoai": sorted(self.autoai)})
+        import time as _t
+        now = _t.time()
+        stay = {k: v for k, v in self.stay_out.items() if not v[0] or v[0] > now}
+        return json.dumps({"off": self.off, "offRooms": sorted(self.off_rooms), "autoai": sorted(self.autoai),
+                           "stayOut": stay})
 
     def persist(self) -> None:
         j = self.json()

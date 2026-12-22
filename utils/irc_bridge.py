@@ -254,6 +254,9 @@ def _names_someone(words, others) -> bool:
                for w in words)
 
 
+# A stay-out that lasts until the owner says .join (kicked or banned).
+FOREVER = -1
+
 class IRCBridge:
     """Thread-safe multi-channel IRC client that bridges to Discord."""
 
@@ -299,7 +302,7 @@ class IRCBridge:
         if self._switches.off:
             print("[switch] I was switched OFF before the restart — silent until .on", flush=True)
         self._autoai = AutoAi()
-        self._stay_out: Dict[str, Tuple[float, str]] = {}
+        # _stay_out is loaded lazily from the saved switches: see _stay_out_map().
         self._ban_check: Dict[str, list] = {}
         self._ban_checked: Dict[str, float] = {}
         self._acct: Dict[str, str] = {}
@@ -1088,6 +1091,11 @@ class IRCBridge:
         if from_nick and from_nick.lower() != mine and claimed != mine:
             self._partner_last_seen = time.time()
         if verb == "hb":
+            return
+        if verb == "log":
+            # DarkClaw's report for the owner. Only from one of ours.
+            if from_nick and from_nick.lower() != mine and self.is_one_of_ours(from_nick):
+                self.bot_log(str(data.get("t", ""))[:300], who="DarkClaw")
             return
         if verb == "act":
             # The partner removed somebody. Keep one record of one incident.
@@ -2378,6 +2386,12 @@ class IRCBridge:
         # an owner's direct order, so it does not wait for follow-mode. It is
         # remembered like a followed room and left with .part.
         if cmd == "join":
+            # The owner's own choice overrides a stay-out (kick or ban).
+            if self._stay_out_map().pop(room.lower(), None):
+                try:
+                    self._switches.stay_out.pop(room.lower(), None); self._switches.persist()
+                except Exception:  # noqa: BLE001
+                    pass
             self.follow_add(room)
             self._notice(nick, f"Joining {r}. {config.PREFIX}part {r} to leave; {config.PREFIX}ai on {r} lets me talk there.")
             return True
@@ -3381,13 +3395,14 @@ class IRCBridge:
                     host = (self._hosts.get((self._nick or "").lower()) or "")
                     hit = banned_us(masks, {"nick": self._nick, "ident": host.split("@")[0] or config.IRC_IDENT,
                                             "host": host.split("@")[-1] if "@" in host else "",
-                                            "old_hosts": list(config.IRC_OUR_HOSTS) + ["got.my.eyes.onu", "just.here.for.fun"],
+                                            # Old vhosts no longer count: both were replaced (owner, 2026-12-22).
+                                            "old_hosts": [],
                                             "accounts": [config.IRC_NICKSERV_ACCOUNT] if config.IRC_NICKSERV_ACCOUNT else [],
                                             "realname": config.IRC_REALNAME, "channels": list(self._nicks.keys())})
                     if hit:
                         print(f"[banwatch] {parts[3]} bans {hit['why']} ({hit['mask']}) — leaving and staying out", flush=True)
                         self._raw(f"PART {parts[3]}")
-                        self._keep_out(parts[3], "bans us", 30 * 86400)
+                        self._keep_out(parts[3], f"its ban list covers {hit['why']}", FOREVER)
                     return
         _refused = {"470": "room full (forwarded)", "471": "room full", "473": "invite-only", "474": "banned",
                     "475": "needs a key", "477": "needs a registered nick", "489": "needs a secure connection",
@@ -3396,7 +3411,7 @@ class IRCBridge:
             parts = line.split()
             ch = parts[3] if len(parts) > 3 else ""
             if ch.startswith("#") and not self._is_ours_room(ch):
-                self._keep_out(ch, _refused[num])
+                self._keep_out(ch, _refused[num], FOREVER if num == "474" else 86400)
                 to = parts[4] if num == "470" and len(parts) > 4 else ""
                 if to.startswith("#") and not self._is_ours_room(to):
                     print(f"[stayout] forwarded from {ch} to {to} — leaving {to}", flush=True)
@@ -3952,8 +3967,9 @@ class IRCBridge:
                 # how a bot gets banned (2026-12-22).
                 belongs = self._is_ours_room(ch_low)
                 if not belongs:
-                    self._keep_out(channel, f"kicked by {kicker}", 7 * 86400)
+                    self._keep_out(channel, f"kicked by {kicker}", FOREVER)
                 if belongs:
+                    self.bot_log(f"👢 Kicked from {channel} by {kicker} — going back in.")
                     print(f"[irc_bridge] Kicked from {channel} by {kicker} — "
                           f"reverting nick and rejoining in 3s.", flush=True)
                     # If we were rotated, take the base nick back first; a
@@ -4599,20 +4615,88 @@ class IRCBridge:
         if not room or self._is_ours_room(room):
             return
         k = room.lower()
-        was = k in self.__dict__.get("_stay_out", {})
-        self.__dict__.setdefault("_stay_out", {})[k] = (time.time() + secs, why)
+        stay = self._stay_out_map()
+        was = stay.get(k)
+        until = 0 if secs == FOREVER else time.time() + secs
+        stay[k] = (until, why)
+        try:
+            self._switches.stay_out[k] = [until, why]
+            self._switches.persist()
+        except Exception as e:  # noqa: BLE001
+            print(f"[stayout] not saved: {e}", flush=True)
         self._shadow.discard(room) if hasattr(self._shadow, "discard") else None
-        if not was:
-            print(f"[stayout] {room}: {why} — not rejoining for {round(secs / 3600)}h", flush=True)
+        if not was or (was[0] and not until):
+            how = "until the owner says .join" if not until else f"for {round(secs / 3600)}h"
+            print(f"[stayout] {room}: {why} — staying out {how}", flush=True)
+            self.bot_log(f"🚪 Staying out of {room} {how} — {why}.")
+
+    def _stay_out_map(self) -> dict:
+        """Live stay-out list, seeded once from the saved one."""
+        d = self.__dict__.get("_stay_out")
+        if d is None:
+            d = self.__dict__["_stay_out"] = {}
+            try:
+                for k, v in self._switches.stay_out.items():
+                    d[k] = (float(v[0] or 0), str(v[1]))
+            except Exception:  # noqa: BLE001
+                pass
+        return d
 
     def _staying_out(self, room: str) -> bool:
-        e = getattr(self, "_stay_out", {}).get((room or "").lower())
+        stay = self._stay_out_map()
+        e = stay.get((room or "").lower())
         if not e:
             return False
-        if time.time() > e[0]:
-            self._stay_out.pop(room.lower(), None)
+        if e[0] and time.time() > e[0]:
+            stay.pop(room.lower(), None)
+            try:
+                self._switches.stay_out.pop(room.lower(), None); self._switches.persist()
+            except Exception:  # noqa: BLE001
+                pass
             return False
         return True
+
+    # ── #bot-logs (owner, 2026-12-22): what the owner should read when away ──
+    def bot_log(self, text: str, who: str = "") -> None:
+        """Post one line to the Discord #bot-logs channel. Kicks, bans, lockouts,
+        switches — never chat, never users' addresses. 20 per 10 minutes, and the
+        same line not twice in 10 minutes. DarkClaw's arrive as ::log over the
+        trust room and come through here too."""
+        line = re.sub(r"[\x00-\x1f]", "", str(text or ""))[:300]
+        if not line:
+            return
+        now = time.time()
+        seen = self.__dict__.setdefault("_botlog_seen", {})
+        sent = self.__dict__.setdefault("_botlog_sent", [])
+        if now - seen.get(line, 0) < 600:
+            return
+        sent[:] = [t for t in sent if now - t < 600]
+        if len(sent) >= 20:
+            return
+        seen[line] = now; sent.append(now)
+        if len(seen) > 200:
+            for k in [k for k, v in seen.items() if now - v > 600]:
+                seen.pop(k, None)
+        line = self._platform_safe(line) if hasattr(self, "_platform_safe") else line
+        stamp = time.strftime("%H:%M", time.gmtime())
+        msg = f"`{stamp}` **{who or 'Andromeda'}** {line}"
+        print(f"[botlog] {who or 'me'}: {line}", flush=True)
+        if self.loop is None or not self.loop.is_running():
+            return
+        asyncio.run_coroutine_threadsafe(self._bot_log_post(msg), self.loop)
+
+    async def _bot_log_post(self, msg: str) -> None:
+        name = (os.getenv("BOT_LOG_CHANNEL", "") or getattr(config, "ALERT_CHANNEL", "") or "bot-logs").lstrip("#")
+        ch = self._get_bridge_channel(name)
+        if ch is None:
+            if not self.__dict__.get("_botlog_warned"):
+                self._botlog_warned = True
+                print(f"[botlog] no Discord channel '{name}' — reports are not being posted.", flush=True)
+            return
+        try:
+            await ch.send(msg[:2000])
+        except Exception as e:  # noqa: BLE001
+            print(f"[botlog] send error: {e}", flush=True)
 
     _PLATFORM = re.compile(r"github|gh_pat|kv-sync|relay-notes|batcaveirc", re.I)
 
