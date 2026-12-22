@@ -118,6 +118,7 @@ TRUST_CHANNEL = os.getenv("IRC_TRUST_CHANNEL", "#batcave-trust")
 # How a clapback is written (owner, 2026-12-22): roast the attacker in their own
 # language and tone; never cast the person defended as a victim.
 from utils.ownerguard import ROAST_RULE, VICTIM_FRAMING  # noqa: E402
+_KNOWN_VHOSTS = {"just.here.for.fun", "got.my.eyes.onu", "sat.chit.ananda", "keeping.the.night.company"}
 # The room whose trivia bot she learns questions from, silently (utils/quiz.py).
 _TRIVIA_SOURCE = (os.getenv("TRIVIA_SOURCE", "#trivia") or "").lower()
 # Where the two bots talk to EACH OTHER. Separate from TRUST_CHANNEL because
@@ -1768,7 +1769,7 @@ class IRCBridge:
             # someone who has just spoken (a nick list can lag a fresh join).
             people = {p.lower() for p in present} | {n.lower() for n, _m in buf[-30:]}
             people.discard((self._nick or "").lower()); people.discard(nick.lower())
-            aimed = first in people or any(len(first) >= 3 and p.startswith(first) for p in people)
+            aimed = first in people or any(len(first) >= 4 and p.startswith(first) for p in people)
             why = self._autoai.decide(room, message, aimed_elsewhere=aimed, last_ours_at=ours_at,
                                       human_lines_since_ours=since if ours_at else 99)
             if not why:
@@ -3176,6 +3177,22 @@ class IRCBridge:
                 self._acct[am.group(1).lower()] = a
         if re.match(r"^:\S+\s+900\s", line) and not config.IRC_VHOST:
             self._raw("PRIVMSG HostServ :OFF")     # a later re-login re-applies the vhost
+        # 396 "is now your displayed host": services apply the vhost a moment AFTER
+        # login, so the OFF sent on 900 lost the race and she still showed it live
+        # (WHOIS 2026-12-22 21:49). React to the host actually being shown.
+        hm396 = re.match(r"^:\S+\s+396\s+\S+\s+(\S+)", line)
+        if hm396 and not config.IRC_VHOST:
+            shown = hm396.group(1).lower()
+            vo = self.__dict__.setdefault("_vhost_off", {"at": 0.0, "tries": 0})
+            if shown in _KNOWN_VHOSTS or shown in config.IRC_OUR_HOSTS:
+                if time.time() - vo["at"] > 15 and vo["tries"] < 5:
+                    vo["at"] = time.time(); vo["tries"] += 1
+                    print(f"[vhost] {shown} was applied — asking HostServ to turn it off (try {vo['tries']})", flush=True)
+                    self._raw("PRIVMSG HostServ :OFF")
+            else:
+                print("[vhost] displayed host is now the plain cloak", flush=True)
+        if re.match(r"^:HostServ!\S+\s+NOTICE\s", line, re.I):
+            print(f"[vhost] HostServ: {line.split(' :', 1)[-1][:200]}", flush=True)
 
         # PING keepalive
         if line.startswith("PING"):
