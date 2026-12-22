@@ -67,7 +67,7 @@ class Watch:
         elif nasty:
             why = "naming the room while being abusive"
         else:
-            why = f"named the room {count}x in one line"
+            why = f"naming this room {count}x in one line"
         self.remember(nick, chan, why)
         return {"level": "alert", "why": why, "count": count}
 

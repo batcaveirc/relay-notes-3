@@ -84,7 +84,12 @@ class Trivia:
         # extra(): questions learned from the #trivia room (utils/quiz.py), added to the bank.
         self.extra = extra or (lambda: [])
         self.running = False
-        self.idx = -1            # index into QUESTIONS of the current question
+        self.idx = -1            # index into the bank of the current question
+        # The question itself, held for the whole round. The bank grows (and its
+        # oldest learned entries drop off) WHILE a round is open, so reading it
+        # back by index gave the NEIGHBOUR's answer: "nick rhodes ... whose first
+        # album?" — "Time! The answer was July 1st, 1867" (live, 2026-12-22).
+        self.current = None
         self.answered = False    # has the current question been won/revealed?
         self.scores: dict[str, int] = {}
         self._order: list[int] = []
@@ -116,27 +121,29 @@ class Trivia:
             self._order = list(range(len(self._bank())))
             random.shuffle(self._order)
             self._pos = 0
-        self.idx = self._order[self._pos % len(self._order)]
+        bank = self._bank()
+        self.idx = self._order[self._pos % len(self._order)] % len(bank)
         self._pos += 1
         self.answered = False
-        return self._bank()[self.idx][0]
+        self.current = bank[self.idx]
+        return self.current[0]
 
     def next_question(self) -> str:
         return self._advance()
 
     def question(self) -> str:
-        return self._bank()[self.idx][0] if self.idx >= 0 else ""
+        return self.current[0] if self.current else ""
 
     def answer_text(self) -> str:
-        return self._bank()[self.idx][1][0] if self.idx >= 0 else ""
+        return self.current[1][0] if self.current else ""
 
     def check(self, nick: str, text: str):
         """A room line against the current question. Returns the winner's nick
         if it is the first correct answer, else None. Works for a one-off too;
         only a running SESSION keeps score."""
-        if self.answered or self.idx < 0:
+        if self.answered or not self.current:
             return None
-        if matches(text, self._bank()[self.idx][1]):
+        if matches(text, self.current[1]):
             self.answered = True
             if self.running:
                 self.scores[nick] = self.scores.get(nick, 0) + 1
@@ -145,6 +152,8 @@ class Trivia:
 
     def one_off(self) -> str:
         """A single question outside a running session (the plain .trivia)."""
-        self.idx = random.randrange(len(self._bank()))
+        bank = self._bank()
+        self.idx = random.randrange(len(bank))
         self.answered = False
-        return self._bank()[self.idx][0]
+        self.current = bank[self.idx]
+        return self.current[0]

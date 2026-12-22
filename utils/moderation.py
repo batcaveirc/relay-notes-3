@@ -227,7 +227,11 @@ class Moderator:
 
         self._warns.pop(key, None)
         self.bridge.kick_irc(nick, reason, channel)
-        self.bridge._queue(channel, f"\x0306{nick} removed — {reason}.\x03")
+        # The why goes to the mods privately (owner, 2026-12-22: "not everything is
+        # for everyone to see"); the room only sees the kick itself.
+        tell = getattr(self.bridge, "_notify_mods", None)
+        if callable(tell):
+            tell(f"\x0306[MOD]\x03 {nick} removed from {channel} — {reason}.")
 
     def _restore_voice(self, channel: str, nick: str) -> None:
         """Give the voice back, but only to somebody still in the room."""

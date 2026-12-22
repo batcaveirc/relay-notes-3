@@ -3702,11 +3702,12 @@ class IRCBridge:
                     )
                     if heard and heard["level"] == "alert":
                         where = ", ".join(self.watch.seen_in(nick)) or target
-                        for home in self._home_rooms():
-                            self._queue(
-                                home,
-                                f"\x0304[WATCH]\x03 \x02{nick}\x02 is {heard['why']} "
-                                f"in {where}. They are not here yet.")
+                        # To the mods privately, never to the room (owner, 2026-12-22:
+                        # "this shouldnt show in main chat it should go as notice only
+                        # to mods") — as DarkClaw does. When she is in the room she
+                        # already tells them, so Andromeda stays out of it.
+                        self._notify_mods(f"\x0304[WATCH]\x03 \x02{nick}\x02 is {heard['why']} "
+                                          f"in {where}. They are not here yet.")
                         print(f"[watch] {nick} {heard['why']} in {target}")
                 except Exception as e:  # noqa: BLE001
                     print(f"[irc_bridge] watch error: {e}")
@@ -4565,6 +4566,22 @@ class IRCBridge:
     @_autoai.setter
     def _autoai(self, v):
         self.__dict__["_autoai_obj"] = v
+
+    def _notify_mods(self, text: str) -> None:
+        """A private notice to the owner and the operators present in our rooms."""
+        from shared_cmds import is_strict_owner
+        sent = set()
+        for room in self._home_rooms():
+            here = list(self._nicks.get(room.lower(), set()))
+            if any(self.is_one_of_ours(n) and n.lower() != (self._nick or "").lower() for n in here):
+                continue          # DarkClaw is here and tells the mods herself
+            for n in here:
+                k = n.lower()
+                if k in sent or k == (self._nick or "").lower() or self.is_one_of_ours(n):
+                    continue
+                if is_strict_owner(n) or self.has_prefix(room, n):
+                    sent.add(k)
+                    self._notice(n, text)
 
     def _is_ours_room(self, room: str) -> bool:
         r = (room or "").lower()
