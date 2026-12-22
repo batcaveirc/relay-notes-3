@@ -1258,7 +1258,9 @@ class IRCBridge:
             context = (context + "\n\n" if context else "") \
                 + f"What {nick} has said recently (you remember them from this and nearby rooms):\n{memory}"
         try:
-            known_facts = self._facts().prompt_line([nick, *re.findall(r"[A-Za-z][A-Za-z0-9_\-^|]{2,}", prompt)])
+            # The people talking lately too: she knows the room (owner, 2026-12-22).
+            talking = [w for w, _ in lines if w and not self.is_one_of_ours(w)][-5:]
+            known_facts = self._facts().prompt_line([nick, *re.findall(r"[A-Za-z][A-Za-z0-9_\-^|]{2,}", prompt), *talking])
             if known_facts:
                 context = (context + "\n\n" if context else "") + known_facts
         except Exception as e:  # noqa: BLE001
@@ -1493,13 +1495,33 @@ class IRCBridge:
             print(f"[facts] remembering small things about {len(f.people)} people from earlier runs.", flush=True)
         return f
 
+    def _noticer(self):
+        n = self.__dict__.get("_noticer_obj")
+        if n is None:
+            from utils.aimemory import Noticer, groq_ask
+            n = self.__dict__["_noticer_obj"] = Noticer(groq_ask, every=float(os.getenv("AUTOMEM_EVERY_MIN", "15")) * 60)
+        return n
+
     def _hear_facts(self, chan: str, nick: str, message: str) -> None:
         try:
             people = [n.lstrip("~&@%+") for n in self.get_channel_nicks(chan)]
-            if self._facts().hear(nick, message, people):
+            # What she notices herself, by AI, every ~15 minutes (utils/aimemory.py).
+            nt = self._noticer()
+            nt.hear(nick, message)
+            if nt.due() and os.getenv("AUTOMEM", "on").lower() not in ("0", "off", "false", "no"):
+                def think():
+                    try:
+                        kept = nt.pass_(self._facts())
+                        if kept:
+                            print(f"[facts] noticed {len(kept)} thing(s) about {', '.join(sorted({n for n, _ in kept}))}", flush=True)
+                    except Exception as e:  # noqa: BLE001
+                        print(f"[facts] noticing failed: {e}", flush=True)
+                threading.Thread(target=think, daemon=True).start()
+            if self._facts().hear(nick, message, people) or self._facts().dirty:
                 now = time.time()
                 if now - getattr(self, "_facts_saved_at", 0.0) > 300:
                     self._facts_saved_at = now
+                    self._facts().dirty = False
                     from utils.ownermemory import seal, github_saver
                     sealed = seal(self._facts().dumps())
                     if sealed:
@@ -2258,7 +2280,10 @@ class IRCBridge:
         mem = self._memory()
         if cmd == "memory":
             in_trust = irc_ch.lower() == (TRUST_CHANNEL or "").lower()
-            for line in mem.summary():
+            nt = self._noticer()
+            auto = f"Auto-memory: {len(self._facts().people)} people remembered." + (
+                " Latest: " + "; ".join(f"{n} — {f}" for n, f, _ in nt.recent[-6:]) if nt.recent else "")
+            for line in [*mem.summary(), auto]:
                 (self._queue(irc_ch, line) if in_trust else self._notice(nick, line))
             return True
         said = body if cmd else re.sub(rf"\b({'|'.join(re.escape(n) for n in mine)})\b[,:]?", " ", text, flags=re.I)

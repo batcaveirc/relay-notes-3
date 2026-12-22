@@ -12,7 +12,7 @@ import json
 import re
 import time
 
-MAX_PER = 6
+MAX_PER = 8   # 2026-12-22: room for what she notices herself (utils/aimemory.py)
 MAX_PEOPLE = 400
 _SENSITIVE = re.compile(r"\b(sex\w*|nude|horny|boob\w*|dick|pussy|porn\w*|fuck\w*|lund|chut\w*|depress\w*|cancer|sick|ill|"
                         r"hospital|medicine|pregnan\w*|hindu|muslim|islam|christian|sikh|caste|religion|gay|lesbian|"
