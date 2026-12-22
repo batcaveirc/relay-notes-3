@@ -5,9 +5,9 @@ when they are on upper ranks").
 
   Harvester — reads the #trivia room's own bot silently and keeps each question
               with the answer it reveals. Formats differ between trivia bots, so
-              the parsing is generous: a question is a long line ending in "?"
-              from the poster, the answer is the same poster's "answer was X" /
-              "Answer: X" / "the answer: X" within a few minutes.
+              A question is the poster's line just before "answer space: ---";
+              the answer is its "Answer: X" and must fit that shape (see the
+              class docstring for why, 2026-12-22).
   Board     — brownie points that survive restarts (sealed, like the owner's
               memory), ranks, and a line of praise when someone climbs into the
               top three.
@@ -30,36 +30,87 @@ def clean(text: str) -> str:
 
 
 class Harvester:
+    """Pairs each #trivia question with the answer its bot reveals.
+
+    2026-12-22 (owner: "the trivia answers are not matching with the questions
+    sometimes"). Two faults, both from the real room's format:
+      * "Winner: Glytch Answer: you have lost Time: 45.734 Streak: 2 ..." was
+        kept as "you have lost Time: 45" — the score fields after the answer
+        were never cut off, so most learned answers could not be matched.
+      * the open question was simply the last line ending in "?". A round whose
+        question had no "?" (or ended without a reveal) left the previous one
+        open, and the next round's answer was paired with it.
+    The room's bot prints "Here's your hint, answer space: -- --- - -----" right
+    after each question: the exact shape of the answer. A pair is now kept only
+    when the revealed answer fits that shape (word count and word lengths), and
+    entries learned before this check are dropped on load (they cannot be
+    re-checked)."""
+
     def __init__(self, bank=None, now=time.time):
         self.now = now
-        self.bank: list[list] = [list(x) for x in (bank or []) if isinstance(x, (list, tuple)) and len(x) == 2]
-        self.pending: dict[str, tuple[str, float]] = {}      # poster -> (question, when)
+        # [question, [answer], mask] — only shape-checked entries survive a restart.
+        self.bank: list[list] = [list(x) for x in (bank or [])
+                                 if isinstance(x, (list, tuple)) and len(x) == 3]
+        self.last: dict[str, str] = {}                       # poster -> last question-like line
+        self.pending: dict[str, tuple[str, str, float]] = {}  # poster -> (question, mask, when)
         self.added = 0
 
     def feed(self, nick: str, text: str) -> tuple[str, str] | None:
         """A #trivia line. Returns (question, answer) when a pair is learned."""
         t, k = clean(text), str(nick or "").lower()
-        a = _ANS.search(t)
-        if a and k in self.pending:
-            q, at = self.pending.pop(k)
-            ans = a.group(1).strip(" -:")
-            if self.now() - at <= 300 and 1 <= len(ans) <= 60 and len(ans.split()) <= 6:
-                return self._keep(q, ans)
+        m = _MASK.search(t)
+        if m:
+            q = self.last.pop(k, "")
+            if q:
+                self.pending[k] = (q, " ".join(m.group(1).split()), self.now())
             return None
-        if t.endswith("?") and len(t.split()) >= 4 and not _SKIP.search(t):
-            q = _Q_PREFIX.sub("", t).strip()
-            if 12 <= len(q) <= 220:
-                self.pending[k] = (q, self.now())
+        a = _REVEAL.search(t)
+        if a:
+            got = self.pending.pop(k, None)
+            self.last.pop(k, None)
+            if not got:
+                return None
+            q, mask, at = got
+            ans = _tidy_answer(a.group(1))
+            if self.now() - at <= 300 and ans and fits(ans, mask):
+                return self._keep(q, ans, mask)
+            return None
+        if _HINT.match(t) or len(t.split()) < 3:
+            return None
+        # Any other line from the poster starts a new round: forget the old one.
+        self.pending.pop(k, None)
+        q = _Q_PREFIX.sub("", t).strip()
+        if 12 <= len(q) <= 220:
+            self.last[k] = q
+        else:
+            self.last.pop(k, None)
         return None
 
-    def _keep(self, q: str, ans: str):
+    def _keep(self, q: str, ans: str, mask: str):
         low = q.lower()
         if any(x[0].lower() == low for x in self.bank):
             return None
-        self.bank.append([q, [ans]])
+        self.bank.append([q, [ans], mask])
         self.bank = self.bank[-MAX_BANK:]
         self.added += 1
         return q, ans
+
+
+_MASK = re.compile(r"answer\s+space\s*:\s*([^\w]*?[-_][^\w]*)$", re.I)
+_REVEAL = re.compile(r"(?:the\s+)?(?:correct\s+)?answer\s*(?:was|is|:|=)\s*[:\-]?\s*(.+)$", re.I)
+_HINT = re.compile(r"^\W*(?:\d+(?:st|nd|rd|th)\s+)?(?:hint|clue)\b", re.I)
+_FIELDS = re.compile(r"\s+(?:time|streak|points?|wpm|rank|winner|score)\s*:.*$", re.I)
+
+
+def _tidy_answer(raw: str) -> str:
+    a = _FIELDS.sub("", raw).strip()
+    a = a.strip(" \"“”'«».!:-")
+    return a if 1 <= len(a) <= 60 and len(a.split()) <= 8 else ""
+
+
+def fits(answer: str, mask: str) -> bool:
+    """Does the answer have the shape the trivia bot announced?"""
+    return [len(w) for w in answer.split()] == [len(w) for w in mask.split()]
 
 
 class Board:

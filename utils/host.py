@@ -28,6 +28,14 @@ from datetime import datetime, timedelta, timezone
 from utils.hostlines import Lines
 from utils.nickrules import invitable, is_minor
 
+
+def _known_regular(nick: str) -> bool:
+    try:
+        from utils.regulars import note_for
+        return bool(note_for(str(nick).lower()))
+    except Exception:  # noqa: BLE001
+        return False
+
 MIN = 60.0
 FLOW_WINDOW = 4 * MIN
 FLOW_LINES = 4
@@ -131,7 +139,7 @@ class Host:
 
     def __init__(self, say, is_ours, me, dj_in, ai=None, log=print,
                  now=time.time, rnd=random.random, ai_per_hour=AI_PER_HOUR,
-                 members=None, prefixed=None, invite=None, is_owner=None, play=None):
+                 members=None, prefixed=None, invite=None, is_owner=None, play=None, is_regular=None):
         self.say, self.is_ours, self.me, self.dj_in = say, is_ours, me, dj_in
         # play(chan, song) asks DarkClaw for the song over the bot bus, so the
         # room sees the link and not a typed ",yt …" (2026-11-30: 42 commands
@@ -145,6 +153,9 @@ class Host:
         # The owner is never paired up or handed newcomers: they run the room,
         # the host introduces GUESTS to each other.
         self.is_owner = is_owner or (lambda n: bool(re.match(r"^(vikram|vampire)", str(n), re.I)))
+        # A regular coming back is not a newcomer (2026-12-20: "hey hey Ruchi, you
+        # new here or just quiet?" — "I am older than you here").
+        self.is_regular = is_regular or _known_regular
         self.invited: dict[str, float] = {}
         self.say_lines = Lines(rnd)      # what she says (self.lines is room history)
         self.ai, self.log, self.now, self.rnd = ai, log, now, rnd
@@ -374,7 +385,7 @@ class Host:
         # Only people still in the room — never somebody who already left.
         here = {n.lower() for n in self.members(chan)}
         s["arrivals"] = [a for a in s["arrivals"] if t - a[1] <= ARRIVAL_WITHIN and a[0].lower() in here
-                         and not is_minor(a[0])]
+                         and not is_minor(a[0]) and not self.is_regular(a[0])]
         # Greet only newcomers who SAY something after arriving, one at a time
         # (2026-12-05: with invites every 5 s, greeting every joiner was a flood).
         spoke_up = [a for a in s["arrivals"]

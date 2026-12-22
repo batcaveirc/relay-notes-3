@@ -91,7 +91,9 @@ IRC_NICK_ROTATE       = os.getenv("IRC_NICK_ROTATE", "on").strip().lower() not i
 # shreya and the rest were left out for exactly that reason.
 IRC_DEFAULT_NAMES     = [
     "Aarohi", "Avni", "Bhavna", "Charu", "Jhanvi", "Kajal", "Vandana", "Chhavi",
-    "Damini", "Gauri", "Himani", "Madhuri", "Nandini", "Rhea", "Sanya", "Urvi",
+    "Damini", "Gauri", "Himani", "Madhuri", "Nandini", "Rhea", "Urvi",
+    # "Sanya" dropped 2026-12-22: a real, logged-in #trivia regular uses it, and the
+    # room took the bot for her ("Sanya trivia mai bhi hai vampire").
 ]
 IRC_NICK_POOL         = [n.strip() for n in os.getenv("IRC_NICK_POOL", "").split(",") if n.strip()]
 # Connect-time nick variation. When ON, each new RUN starts under a random

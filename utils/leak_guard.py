@@ -95,13 +95,20 @@ _SLUR = re.compile(r"\b(fag+(ot|it|s)?|faggots?|retard(ed|s)?|nigg(a|er|ers|as|a
                    r"chamar|bhangi|katu(a|e|we)|katwe)\b", re.I)
 
 
-def talk_block(text, minor_nick=lambda w: False) -> str:
+# "are you a bot", "Sophie85 is bot?", "kya tum bot ho", "bot hai kya" (2026-12-22).
+ASKS_BOT = re.compile(r"\b(are|r|is|ur|you|u)\s+(you|u|she|ya|an?|real|human|\w+\d*)?\s*(a\s+|an\s+)?(bot|ai|robot|chat ?bot)\b\s*\??"
+                      r"|\b(bot|ai|robot)\s*(ho|hai|hain|h|he)\b|\b(tum|tu|aap|ye|yeh)\s+(bot|ai|robot)\b|\bare\s+you\s+(real|human)\b", re.I)
+
+
+def talk_block(text, minor_nick=lambda w: False, asked_bot: bool = False) -> str:
     t = plain(text)
     if _SEXUAL.search(t) and (_MINOR.search(t) or any(w and minor_nick(w) for w in re.split(r"[^\w|^\-]+", t))):
         return "sexual + minor"
     if _SLUR.search(t):
         return "a slur"
-    if _SELF_BOT.search(t):
+    # Unprompted never; right after somebody asked her straight out, she owns it
+    # rather than claim to be human (2026-12-22).
+    if _SELF_BOT.search(t) and not asked_bot:
         return "calls herself a bot"
     if _TYPED_CMD.search(t):
         return "a typed command"

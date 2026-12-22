@@ -2505,7 +2505,8 @@ class IRCBridge:
         # Discord gets the same letters without IRC colour codes.
         # What she says herself: lenient (adult talk passes); only sexual+minor,
         # "I'm a bot", typed commands and invented actions stop (leak_guard).
-        why = talk_block(text, minor_nick=is_minor)
+        asked = self.__dict__.setdefault("_asked_bot_at", {}).get(str(irc_channel).lower(), 0)
+        why = talk_block(text, minor_nick=is_minor, asked_bot=time.time() - asked < 180)
         if why:
             seen = self.__dict__.setdefault("_talk_logged", {})
             if time.time() - seen.get(why, 0) > 60:
@@ -3428,6 +3429,11 @@ class IRCBridge:
             # Small things people say about themselves (utils/autofacts.py).
             if self._is_home_room(target) and not self.is_one_of_ours(nick) and not message.startswith(config.PREFIX):
                 self._hear_facts(target, nick, message)
+            # Somebody asked one of us straight out whether she is a bot (leak_guard).
+            if not self.is_one_of_ours(nick):
+                from utils.leak_guard import ASKS_BOT
+                if ASKS_BOT.search(message):
+                    self.__dict__.setdefault("_asked_bot_at", {})[str(target).lower()] = time.time()
             # A live trivia line? Check it before anything else consumes the msg.
             if self._trivia_channel and not message.startswith(config.PREFIX):
                 self.check_trivia_answer(target, nick, message)
